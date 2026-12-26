@@ -10,6 +10,8 @@ export default defineConfig({
   site: origin,
   base,
   trailingSlash: 'always',
+  // The checkouts hold thousands of files that no page watches.
+  vite: { server: { watch: { ignored: ['**/sources/**'] } } },
   integrations: [engineeringFiles(),
     sitemap({
       filter: url => !url.startsWith(`${origin}${base}reference/`) || url.endsWith('/reference/'),

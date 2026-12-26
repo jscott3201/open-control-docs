@@ -9,6 +9,8 @@ import { checkProse } from './prose.mjs';
 import { checkManifest, markdown } from '../src/reference.mjs';
 import legacy from './book-v0.11.0.json' with { type: 'json' };
 import { checkExternal } from './links.mjs';
+import { engine } from '../src/sources.mjs';
+import { join } from 'node:path';
 
 const files = new Set(readdirSync('dist', { recursive: true, encoding: 'utf8' }));
 checkInstall('dist');
@@ -68,7 +70,7 @@ for (const file of files) {
   if (file === 'docs/product-contract.html') assert($(`a[href^="${source}"][href*="#L"]`).length);
   if (file === 'index.html') assert.equal($('.edition').text(), `${release} · ${revision.slice(0, 8)}`);
   if (file === 'explore/library/index.html') {
-    const readme = readFileSync('../README.md', 'utf8');
+    const readme = readFileSync(join(engine.root, 'README.md'), 'utf8');
     for (const pin of Object.values(libraryPin)) assert(readme.includes(pin), pin);
     assert($(`a[href*="/blob/${libraryPin.tag}/"]`).length);
     assert($(`a[href$="/tree/${libraryPin.revision}"]`).length);
@@ -119,7 +121,7 @@ for (const [path, page] of Object.entries(legacy.pages)) {
   })]) destination('index.html', base + path + '#' + id);
 }
 /** @param {string} path */
-const current = path => readFileSync(`../${path}`);
+const current = path => readFileSync(join(engine.root, path));
 /** @param {string} path */
 const built = path => readFileSync(`dist/${path}`);
 currentAssets(assets, current, built);

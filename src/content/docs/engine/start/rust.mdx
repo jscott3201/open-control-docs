@@ -3,8 +3,8 @@ title: Embed with Rust
 description: Run the five-frame Quickstart and connect the same oce-api calls to your application.
 ---
 import { Code } from '@astrojs/starlight/components';
-import Quickstart from '../../../Quickstart.astro';
-import { base, dependency, repository, source, quickstart } from '../../../guide.mjs';
+import Quickstart from '../../../../Quickstart.astro';
+import { base, dependency, repository, source, quickstart } from '../../../../guide.mjs';
 
 ## Run the Quickstart
 
@@ -32,7 +32,7 @@ The sequence number counts accepted frames; it isn’t the time.
 
 ## Bring the loop into your application
 
-Once this commit is available remotely, add it to your application’s `Cargo.toml` (reuse an existing
+Add the release to your application’s `Cargo.toml` (reuse an existing
 `[dependencies]` heading). Keep the model file available to the application;
 adding a dependency doesn’t put the fixture in your working directory.
 

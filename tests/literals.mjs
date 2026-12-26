@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { join } from 'node:path';
+import { engine } from '../src/sources.mjs';
 
 const examples = [
   '[link](../_spec/absent.md) ![image](../_spec/absent.png)',
@@ -18,7 +20,7 @@ from render import code
 print("\\n\\n| Probe |\\n| --- |")
 for value in json.load(sys.stdin):
     print("| " + code(value) + " |")
-`], { cwd: '../scripts/authority_claims', input: JSON.stringify(examples), encoding: 'utf8' });
+`], { cwd: join(engine.root, 'scripts/authority_claims'), input: JSON.stringify(examples), encoding: 'utf8' });
 }
 
 /** @param {import('cheerio').CheerioAPI} $ */

@@ -2,11 +2,12 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { join, relative, resolve } from 'node:path';
+import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { requireCleanCheckout } from './assemble.mjs';
+import { builder, requireProductionInputs } from './assemble.mjs';
 import { base, libraryPin, release, revision, upgradeFrom, version } from './src/guide.mjs';
 import { edition } from './src/identity.mjs';
+import { engine } from './src/sources.mjs';
 
 // Reviewed normal workspace dependencies, not additional host entry points.
 // Rustdoc links to a local dependency only if its output directory exists.
@@ -21,10 +22,10 @@ const waves = [
 const packages = waves.flat().sort();
 const selections = waves.map(wave => wave.flatMap(name => ['-p', name]));
 const crateNames = packages.map(name => name.replace('-', '_'));
-const manifest = 'preview.json';
+const manifest = 'build.json';
 /** @param {string} tool @param {...string} args */
 function run(tool, ...args) {
-  return execFileSync(tool, args, { cwd: '..', encoding: 'utf8' }).trim();
+  return execFileSync(tool, args, { cwd: engine.root, encoding: 'utf8' }).trim();
 }
 
 /** @param {string} path */
@@ -75,17 +76,17 @@ function referenceFeatures() {
 }
 
 export function identity() {
-  requireCleanCheckout('..', revision);
-  const pin = readFileSync('../rust-toolchain.toml', 'utf8').match(/^channel = "([^"]+)"/m)?.[1];
+  requireProductionInputs();
+  const pin = readFileSync(join(engine.root, 'rust-toolchain.toml'), 'utf8').match(/^channel = "([^"]+)"/m)?.[1];
   const rustdoc = run('rustdoc', '--version');
   const rustc = run('rustc', '--version');
   for (const tool of [rustdoc, rustc]) assert.equal(tool.split(' ')[1], pin);
   return {
-    ...edition, base, libraryPin, upgradeFrom,
+    ...edition, builder, base, libraryPin, upgradeFrom,
     astro: JSON.parse(readFileSync('node_modules/astro/package.json', 'utf8')).version,
     starlight: JSON.parse(readFileSync('node_modules/@astrojs/starlight/package.json', 'utf8')).version,
     rustdoc, rustc, cargo: run('cargo', '--version'), node: process.version,
-    locks: { cargo: sha('../Cargo.lock'), npm: sha('package-lock.json') },
+    locks: { cargo: sha(join(engine.root, 'Cargo.lock')), npm: sha('package-lock.json') },
     surface: 'public', entry: 'oce-api', features: 'default',
     ...referenceFeatures(),
   };
@@ -109,10 +110,10 @@ export function outputs(root) {
 }
 
 /** @param {string} root */
-export function verifyPreview(root) {
+export function verifyBuild(root) {
   const record = JSON.parse(readFileSync(join(root, manifest), 'utf8'));
-  assert.deepEqual(record.build, identity(), 'Preview identity mismatch');
-  assert.deepEqual(record.sha256, outputs(root), 'Stale preview output');
+  assert.deepEqual(record.build, identity(), 'Build identity mismatch');
+  assert.deepEqual(record.sha256, outputs(root), 'Stale output');
 }
 
 /** @param {string} root */
@@ -171,12 +172,12 @@ export function integrate(doc) {
 /** @param {string} out @param {NodeJS.ProcessEnv} env */
 export function buildRustdoc(out, env) {
   reserveApi(out);
-  mkdirSync('../target', { recursive: true });
-  const target = mkdtempSync(resolve('../target/public-api-'));
+  mkdirSync(join(engine.root, 'target'), { recursive: true });
+  const target = mkdtempSync(join(engine.root, 'target/public-api-'));
   try {
     for (const args of selections) {
       execFileSync('cargo', ['doc', '--locked', '--lib', '--no-deps', ...args, '--target-dir', target], {
-        cwd: '..', stdio: 'inherit',
+        cwd: engine.root, stdio: 'inherit',
         env: { ...env, CARGO_ENCODED_RUSTDOCFLAGS: '-Dwarnings', RUSTDOCFLAGS: '-Dwarnings' },
       });
     }
@@ -199,7 +200,7 @@ export function publicApi() {
       assert(existsSync(join(out, 'pagefind/pagefind.js')), 'Index the guide before adding rustdoc');
       buildRustdoc(out, process.env);
       const sha256 = outputs(out);
-      requireCleanCheckout('..', revision);
+      requireProductionInputs();
       writeFileSync(join(out, manifest), JSON.stringify({ build, sha256 }, null, 2) + '\n', { flag: 'wx' });
       logger.info(`${release} ${revision} · public oce-api SHA-256 ${sha256.api}`);
     },

@@ -2,21 +2,24 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { load } from 'cheerio';
-import { revision, version } from '../src/guide.mjs';
+import pins from '../pins.json' with { type: 'json' };
 
-const checkout = 'this preview commit. Local commits may not be available on GitHub.';
-const target = 'unreleased commit';
-const label = `Unreleased · ${revision}`;
+// Read the pin itself here, so that the pages and this test cannot share a wrong value.
+const { tag, commit } = pins.engine;
+const version = tag.slice(1);
+const checkout = 'the annotated release tag.';
+const target = `Engine ${version}, commit`;
+const label = `Engine ${version} · ${commit}`;
 
 /** @param {string} install @param {string} scope */
 function verify(install, scope) {
   const page = load(install);
   const text = page('main').text().replace(/\s+/g, ' ');
   assert(text.includes(`Use a POSIX shell at the root of a checkout containing ${checkout}`), 'Wrong checkout prose');
-  assert(text.includes(`The last line should print ${revision}.`), 'Wrong expected SHA');
+  assert(text.includes(`The last line should print ${commit}.`), 'Wrong expected SHA');
   assert(text.includes(`Expect oce ${version}.`), 'Wrong CLI version');
   const limits = load(scope);
-  assert(limits('main').text().replace(/\s+/g, ' ').includes(`These guides target ${target} ${revision}.`), 'Wrong scope target');
+  assert(limits('main').text().replace(/\s+/g, ' ').includes(`These guides target ${target} ${commit}.`), 'Wrong scope target');
   assert.equal(limits('.print-identity').text().trim(), label, 'Wrong scope label');
   assert.equal(limits('.guide-end a[href$="/explore/scope/"]').text(), label, 'Wrong scope footer');
 }
@@ -34,9 +37,9 @@ export function checkProse(root) {
   assert(limits.includes('migration checklist for changed results'));
   assert(library.includes('plan lifetime and revalidation before reusing'));
   assert.throws(() => verify(install.replace(checkout, 'another checkout'), scope), /Wrong checkout prose/);
-  assert.throws(() => verify(install.replaceAll(revision, 'wrong'), scope), /Wrong expected SHA/);
+  assert.throws(() => verify(install.replaceAll(commit, 'wrong'), scope), /Wrong expected SHA/);
   assert.throws(() => verify(install.replace(`oce ${version}`, 'oce wrong'), scope), /Wrong CLI version/);
-  assert.throws(() => verify(install, scope.replace(target, 'another target')), /Wrong scope target/);
+  assert.throws(() => verify(install, scope.replace(`Engine ${version}</strong>, commit`, 'another target')), /Wrong scope target/);
   const print = load(scope);
   print('.print-identity').text('wrong');
   assert.throws(() => verify(install, print.html()), /Wrong scope label/);

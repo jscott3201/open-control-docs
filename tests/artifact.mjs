@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { load } from 'cheerio';
-import { buildRustdoc, documentedFeatures, identity, integrate, reserveApi, verifyPreview } from '../rustdoc.mjs';
+import { buildRustdoc, documentedFeatures, identity, integrate, reserveApi, verifyBuild } from '../rustdoc.mjs';
+import { engine } from '../src/sources.mjs';
 
 // Compare against this checkout's normal build, including re-export redirects
 // and associated items on otherwise public pages. No frozen symbol inventory.
@@ -22,7 +23,7 @@ function checkPointKey(html) {
   }
 }
 
-verifyPreview('dist');
+verifyBuild('dist');
 const model = { name: 'oce-model', root: true, features: ['alloc', 'default', 'std'] };
 const semantics = { name: 'oce-semantics', root: true, features: [] };
 const dependency = { ...model, root: false, features: ['alloc', 'std'] };
@@ -39,7 +40,7 @@ assert.throws(() => checkPointKey(pointKey.replace('../oce_model/struct.Connecto
   /PointKey must link/);
 // Challenge metadata generation outside the CI wrapper. Comparing two
 // identities alone would miss an equally malformed duplicate marker in both.
-const build = JSON.parse(readFileSync('dist/preview.json', 'utf8')).build;
+const build = JSON.parse(readFileSync('dist/build.json', 'utf8')).build;
 const color = process.env.CARGO_TERM_COLOR;
 try {
   process.env.CARGO_TERM_COLOR = 'always';
@@ -56,7 +57,7 @@ try {
   if (color === undefined) delete process.env.CARGO_TERM_COLOR;
   else process.env.CARGO_TERM_COLOR = color;
 }
-const root = mkdtempSync('../target/oce-preview-');
+const root = mkdtempSync(join(engine.root, 'target/site-'));
 try {
   reserveApi(root);
   const doc = join(root, 'api');
@@ -83,10 +84,10 @@ try {
   assert.throws(() => integrate(doc), /Restricted item in oce_graph/);
   rmSync(doc, { recursive: true });
   cpSync('dist', root, { recursive: true });
-  const manifest = join(root, 'preview.json');
+  const manifest = join(root, 'build.json');
   const original = readFileSync(manifest, 'utf8');
   const record = JSON.parse(original);
-  const check = () => verifyPreview(root);
+  const check = () => verifyBuild(root);
   for (const patch of [{ revision: '0'.repeat(40) }, { features: 'all' }, { surface: 'private' },
     { documentedFeatures: record.build.hostFeatures },
     { version: '0.0.0' }, { rustdoc: 'another toolchain' }]) {
@@ -97,14 +98,14 @@ try {
   const asset = join(doc, 'search.index/root.js');
   const search = readFileSync(asset);
   rmSync(asset);
-  assert.throws(check, /Stale preview output/);
+  assert.throws(check, /Stale output/);
   writeFileSync(asset, search);
   writeFileSync(join(doc, 'oce_api/struct.Engine.html'), 'old signatures');
-  assert.throws(check, /Stale preview output/);
+  assert.throws(check, /Stale output/);
   cpSync('dist/api/oce_api/struct.Engine.html', join(doc, 'oce_api/struct.Engine.html'));
   writeFileSync(join(root, 'explore/api/index.html'), 'another guide');
-  assert.throws(check, /Stale preview output/);
-  console.log('Matched preview; rejected collisions, restricted item, mismatched identities, missing search, stale API and guide');
+  assert.throws(check, /Stale output/);
+  console.log('Matched build; rejected collisions, restricted item, mismatched identities, missing search, stale API and guide');
 } finally {
   rmSync(root, { recursive: true, force: true });
 }
