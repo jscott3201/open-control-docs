@@ -6,6 +6,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import pins from '../pins.json' with { type: 'json' };
+import { gitOutside, toolEnvironment } from '../src/processes.mjs';
 
 const { repository, tag, commit } = pins.engine;
 const version = tag.slice(1);
@@ -52,10 +53,8 @@ function exercise() {
   mkdirSync('sources', { recursive: true });
   const scratch = mkdtempSync(resolve('sources/reader-'));
   const cwd = join(scratch, 'open-control-engine');
-  // The pages say target/debug, so an inherited target directory would run something else.
-  /** @type {NodeJS.ProcessEnv} */
-  const env = { ...process.env, TMPDIR: scratch, CARGO_TERM_QUIET: 'true' };
-  delete env.CARGO_TARGET_DIR;
+  // The pages say target/debug. An inherited CARGO_TARGET_DIR would run something else.
+  const env = { ...toolEnvironment(), TMPDIR: scratch, CARGO_TERM_QUIET: 'true' };
   /** @param {string} tool @param {...string} args */
   const run = (tool, ...args) => execFileSync(tool, args, { cwd, env, encoding: 'utf8' }).trim();
   /** Paste blocks into one shell. @param {string[]} blocks */
@@ -63,11 +62,12 @@ function exercise() {
   /** @param {string} output */
   const reports = output => output.split(/\n(?=\{)/).map(text => JSON.parse(text));
   try {
-    execFileSync('git', ['clone', '--quiet', '--depth=1', '--branch', tag, '-c', 'advice.detachedHead=false', repository, cwd], { stdio: 'inherit' });
+    gitOutside(scratch, 'clone', '--quiet', '--depth=1', '--branch', tag, '-c', 'advice.detachedHead=false', repository, cwd);
     assert.equal(paste([commands.install[0]]), commit);
     assert.equal(paste([commands.install[1]]), `oce ${version}`);
 
-    const [check] = reports(paste([commands.sequence[0]]));
+    const first = paste([commands.sequence[0]]);
+    const [check] = reports(first);
     assert(check.ok && check.block_count === 2);
     const [{ body }] = reports(paste([commands.sequence[1]]));
     assert.equal(body.status, 'pass');
@@ -78,7 +78,8 @@ function exercise() {
     const refusal = JSON.parse(missing.stdout);
     assert.equal(refusal.ok, false);
     assert.equal(refusal.errors[0].code, 'not-found');
-    console.log(`${tag}, commit ${commit}: oce ${version}, both 11-frame cases and exit 2 not-found passed`);
+    assert.equal(paste([commands.sequence[0]]), first, 'The page says to repeat the first check, with the same result');
+    console.log(`${tag}, commit ${commit}: oce ${version}, both 11-frame cases, exit 2 not-found and recovery passed`);
 
     const output = reports(paste(commands.workflow));
     const traces = output.map(report => report.trace).filter(Boolean);
@@ -102,7 +103,7 @@ function exercise() {
     /** @param {number} status */
     const bind = status => {
       const decision = spawnSync(cli, ['bind', '-', '--subject', `${fixtures}/gain.cxf.json`,
-        '--index', `${fixtures}/equipment.json`, '--json'], { cwd, input: JSON.stringify(request), encoding: 'utf8' });
+        '--index', `${fixtures}/equipment.json`, '--json'], { cwd, env, input: JSON.stringify(request), encoding: 'utf8' });
       assert.equal(decision.status, status);
       return JSON.parse(decision.stdout);
     };
@@ -126,11 +127,12 @@ function exercise() {
     }
     assert.equal(run('git', 'status', '--porcelain', '--untracked-files=all'), '', 'The commands changed the checkout');
 
-    // A project of one's own, with the dependency from the page and the example's source.
+    // A project of one's own, with the dependency from the page and the example's source. Its empty
+    // [workspace] keeps it apart from any other project in the folders above.
     const consumer = join(scratch, 'host-example');
     mkdirSync(join(consumer, 'src'), { recursive: true });
     const manifest = join(consumer, 'Cargo.toml');
-    writeFileSync(manifest, `[package]\nname = "host-example"\nversion = "0.1.0"\nedition = "2024"\n\n${dependency}\n`);
+    writeFileSync(manifest, `[package]\nname = "host-example"\nversion = "0.1.0"\nedition = "2024"\n\n${dependency}\n\n[workspace]\n`);
     copyFileSync(join(cwd, quickstart), join(consumer, 'src/main.rs'));
     run('cargo', 'generate-lockfile', '--manifest-path', manifest);
     const lock = readFileSync(join(consumer, 'Cargo.lock'), 'utf8');
