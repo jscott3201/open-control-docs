@@ -68,7 +68,9 @@ function exercise() {
   const scratch = mkdtempSync(resolve('sources/reader-'));
   const cwd = join(scratch, 'open-control-engine');
   // The pages say target/debug, so an inherited target directory would run something else.
-  const { CARGO_TARGET_DIR: _, ...env } = { ...process.env, TMPDIR: scratch, CARGO_TERM_QUIET: 'true' };
+  /** @type {NodeJS.ProcessEnv} */
+  const env = { ...process.env, TMPDIR: scratch, CARGO_TERM_QUIET: 'true' };
+  delete env.CARGO_TARGET_DIR;
   /** @param {string} tool @param {...string} args */
   const run = (tool, ...args) => execFileSync(tool, args, { cwd, env, encoding: 'utf8' }).trim();
   /** Paste blocks into one shell. @param {string[]} blocks */

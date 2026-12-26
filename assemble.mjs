@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { load } from 'cheerio';
 import { assets, chapters } from './src/chapters.mjs';
-import { base, origin } from './src/guide.mjs';
+import { origin, section, site } from './src/guide.mjs';
 import { engine, git, requireCleanCheckout, requirePinned } from './src/sources.mjs';
 import legacy from './tests/book-v0.11.0.json' with { type: 'json' };
 import { verifyProbe } from './tests/literals.mjs';
@@ -68,7 +68,7 @@ function reserve(file) {
 function assemble({ dir }) {
   const out = fileURLToPath(dir);
   for (const asset of assets) {
-    const target = join(out, asset);
+    const target = join(out, section, asset);
     reserve(target);
     copyFileSync(join(engine.root, asset), target);
   }
@@ -78,9 +78,11 @@ function assemble({ dir }) {
   copyFileSync('src/theme/fonts/LICENSE.txt', licence);
   const paths = [...chapters.map(c => c.path), 'quickstart.html', 'print.html', 'toc.html'];
   for (const path of [...paths, 'index.html', '404.html']) {
-    const target = join(out, path);
+    // The host shows the one 404.html at the root for every wrong address, in any section.
+    const area = path === '404.html' ? '' : section;
+    const target = join(out, area, path);
     const staged = paths.includes(path);
-    const input = staged ? join(out, 'reference', path.replaceAll('/', '-'), 'index.html') : target;
+    const input = staged ? join(out, area, 'reference', path.replaceAll('/', '-'), 'index.html') : target;
     const $ = load(readFileSync(input, 'utf8'));
     if (process.env.CHECK_LITERALS && path === 'docs/authority-claims.html') verifyProbe($);
     if (process.env.CHECK_LITERALS && path === 'print.html') {
@@ -89,7 +91,7 @@ function assemble({ dir }) {
       section.find('table').last().remove();
     }
     if (staged || path === '404.html') {
-      const url = origin + base + path;
+      const url = origin + site + area + path;
       $('link[rel=canonical]').attr('href', url);
       $('meta[property="og:url"]').attr('content', url);
     }

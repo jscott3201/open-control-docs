@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { load } from 'cheerio';
 import { chapters } from '../src/chapters.mjs';
-import { base, origin, release, revision } from '../src/guide.mjs';
+import { base, origin, release, revision, section } from '../src/guide.mjs';
 import { headingId, markdown } from '../src/reference.mjs';
 import { engine } from '../src/sources.mjs';
 
@@ -56,7 +56,8 @@ function prose(value) {
 /** @param {string} path @param {boolean} book */
 function content(path, book) {
   if (book && !rendered) return staged(path);
-  const $ = load(readFileSync(join(book ? join(engine.root, directory, 'book') : 'dist', path)));
+  const $ = load(readFileSync(join(book ? join(engine.root, directory, 'book') : 'dist',
+    book || path === '404.html' ? '' : section, path)));
   if (book) {
     $('main span.boring, main label.checkbox-label span img').remove();
     $('main input[type=checkbox][disabled]').each((_, e) => {

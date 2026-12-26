@@ -5,16 +5,16 @@ import { apiJourney } from './api-journey.mjs';
 import { preview } from 'astro';
 import { chromium } from 'playwright';
 import { AxeBuilder } from '@axe-core/playwright';
-import { base, book, origin, release, sidebar, revision } from '../src/guide.mjs';
-import { checkExternal } from './links.mjs';
+import { base, book, origin, release, section, sidebar, revision, site } from '../src/guide.mjs';
+import { address, checkExternal } from './links.mjs';
 import { themeChecks } from './theme.mjs';
 import { assets } from '../src/chapters.mjs';
 import legacy from './book-v0.11.0.json' with { type: 'json' };
 
-const routes = [base, ...sidebar.flatMap(group => group.items.map(item => `${base}${item.slug}/`))];
+const routes = [site, base, ...sidebar.flatMap(group => group.items.map(item => `${site}${item.slug}/`))];
 const chapters = [`${book}architecture.html`, `${book}design/replay.html`, `${base}quickstart.html`, `${base}toc.html`, `${base}print.html`];
-const destinations = new Set([...routes, ...[...Object.keys(legacy.pages), ...assets].map(p => base + p)]);
-for (const file of readdirSync('dist/api/oce_api')) {
+const destinations = new Set([...routes, ...[...Object.keys(legacy.pages), ...assets].map(address)]);
+for (const file of readdirSync(`dist/${section}api/oce_api`)) {
   if (file.endsWith('.html')) destinations.add(`${base}api/oce_api/${file}`);
 }
 const missingPath = `${base}nested/absent/`;
@@ -30,7 +30,7 @@ const problems = [];
 async function checkLinks(page) {
   const links = await page.locator('a[href]').evaluateAll(nodes =>
     nodes.map(node => ({ href: /** @type {HTMLAnchorElement} */ (node).href, citation: node.getAttribute('data-citation') })));
-  const file = new URL(page.url()).pathname.slice(base.length);
+  const file = new URL(page.url()).pathname.slice(site.length);
   for (const { href, citation } of links) {
     const url = new URL(href);
     if (url.origin !== local) {
@@ -96,7 +96,7 @@ async function sweep(browser) {
         const response = await page.goto(local + path);
         assert.equal(response?.status(), missing ? 404 : 200, path);
         assert.equal(await page.locator('html').getAttribute('data-theme'), theme);
-        const canonical = missing ? `${base}404.html` : path;
+        const canonical = missing ? `${site}404.html` : path;
         assert.equal(await page.locator('link[rel=canonical]').getAttribute('href'), origin + canonical);
         assert.equal(await page.locator('h1').count(), 1);
         if (missing) {
@@ -121,7 +121,7 @@ async function sweep(browser) {
           }
         }
         if (screenshots && [320, 390, 1440].includes(width)) {
-          const name = canonical.slice(base.length).replaceAll('/', '-') || 'home-';
+          const name = canonical.slice(site.length).replaceAll('/', '-') || 'home-';
           await page.screenshot({ path: `${screenshots}/${name}${width}-${theme}.png`, fullPage: !chapters.includes(path) });
         }
       }
@@ -207,7 +207,7 @@ async function journeys(browser) {
     ['index.html', 'choose-path'], ['quickstart.html', 'embed-the-engine'],
     ['404.html', 'document-not-found-404'], ['print.html', 'historical-replay-api'],
   ]) {
-    const url = `${local}${base}${file}#${id}`;
+    const url = `${local}${address(file)}#${id}`;
     assert.equal((await plain.goto(url))?.status(), 200, url);
     assert(await plain.locator(`#${id}:target`).isVisible(), url);
   }

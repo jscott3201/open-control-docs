@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { fontLicence } from '../assemble.mjs';
-import { base, book } from '../src/guide.mjs';
+import { base, book, section, site } from '../src/guide.mjs';
 
 const looks = /** @type {const} */ ([
   { name: 'light', colorScheme: 'light', contrast: 'no-preference', floor: 4.5 },
@@ -12,7 +12,7 @@ const looks = /** @type {const} */ ([
 ]);
 // The start page, commands, a chapter with tables, a historical note, the Quickstart, an error.
 const pages = [base, `${base}start/install/`, `${book}architecture.html`, `${book}design/replay.html`,
-  `${base}quickstart.html`, `${base}404.html`];
+  `${base}quickstart.html`, `${site}404.html`];
 const kinds = ['link', 'body text', 'muted text', 'selected page', 'note', 'code', 'button', 'banner', 'figure', 'search'];
 
 // Signs that no font of ours has. The reader's system draws them.
@@ -240,7 +240,7 @@ async function contrastTable(browser, local, screens, problems) {
         await page.setViewportSize({ width, height: 900 });
         for (const path of [...pages, `${base}reference/`, `${base}api/oce_api/index.html`]) {
           await page.goto(local + path);
-          const file = path.slice(base.length).replace(/\/$|(?:\/index)?\.html$/, '').replaceAll('/', '-') || 'home';
+          const file = path.slice(site.length).replace(/\/$|(?:\/index)?\.html$/, '').replaceAll('/', '-') || 'home';
           await page.screenshot({ path: `${screens}/look-${file}-${width}-${name.replace(' ', '-')}.png` });
         }
       }
@@ -280,7 +280,7 @@ async function paper(browser, local, screens, problems) {
     problems.push(...below(readings, 4.5).map(p => `paper, from dark: ${path} ${p}`));
     assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(255, 255, 255)', path);
     if (screens) {
-      const file = path.slice(base.length).replace(/\/$|\.html$/, '').replaceAll('/', '-') || 'home';
+      const file = path.slice(site.length).replace(/\/$|\.html$/, '').replaceAll('/', '-') || 'home';
       await page.pdf({ path: `${screens}/paper-${file}-from-dark.pdf`, format: 'A4' });
     }
     await page.emulateMedia({ media: 'screen' });
@@ -342,14 +342,14 @@ const label = sign => `U+${sign.codePointAt(0)?.toString(16).toUpperCase().padSt
 async function signs(browser, local, problems) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   page.on('request', request => {
-    if (!request.url().startsWith(local + base)) problems.push(`Request leaves the site: ${request.url()}`);
+    if (!request.url().startsWith(local + site)) problems.push(`Request leaves the site: ${request.url()}`);
   });
   const files = readdirSync('dist', { recursive: true, encoding: 'utf8' })
-    .filter(file => file.endsWith('.html') && !file.startsWith('api/')).sort();
+    .filter(file => file.endsWith('.html') && !file.startsWith(`${section}api/`)).sort();
   /** @type {Map<string, {font: string, sign: string, file: string}>} */
   const found = new Map();
   for (const file of files) {
-    await page.goto(`${local}${base}${file}`);
+    await page.goto(`${local}${site}${file}`);
     const text = await page.evaluate(() => {
       /** @type {Record<string, Set<string>>} */
       const signs = {};

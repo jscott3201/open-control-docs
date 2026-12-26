@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { AxeBuilder } from '@axe-core/playwright';
-import { base, revision } from '../src/guide.mjs';
+import { base, revision, site } from '../src/guide.mjs';
 
 /** @param {import('playwright').Locator} target */
 async function visibleFocus(target) {
@@ -47,7 +47,7 @@ export async function apiJourney(browser, local, screens) {
       const errors = [];
       page.on('pageerror', error => errors.push(error.message));
       page.on('response', r => {
-        if (r.status() >= 400 || !r.url().startsWith(guide)) errors.push(`${r.status()} ${r.url()}`);
+        if (r.status() >= 400 || !r.url().startsWith(local + site)) errors.push(`${r.status()} ${r.url()}`);
       });
       /** @param {string} name */
       async function capture(name) {
@@ -73,7 +73,7 @@ export async function apiJourney(browser, local, screens) {
         const { results } = await index.search('oce-api');
         return Promise.all(results.map(async (/** @type {{data:()=>Promise<{url:string}>}} */ result) =>
           new URL((await result.data()).url, location.href).pathname));
-      }, guide + 'pagefind/pagefind.js');
+      }, `${local}${site}pagefind/pagefind.js`);
       assert(paths.includes(base + 'explore/api/'));
       assert(!paths.some(path => path.startsWith(base + 'api/')));
       const keys = page.keyboard;

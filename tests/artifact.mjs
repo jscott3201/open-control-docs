@@ -3,6 +3,7 @@ import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writ
 import { join } from 'node:path';
 import { load } from 'cheerio';
 import { buildRustdoc, documentedFeatures, identity, integrate, reserveApi, verifyBuild } from '../rustdoc.mjs';
+import { section } from '../src/guide.mjs';
 import { engine } from '../src/sources.mjs';
 
 // Compare against this checkout's normal build, including re-export redirects
@@ -23,6 +24,7 @@ function checkPointKey(html) {
   }
 }
 
+const api = join('dist', section, 'api');
 verifyBuild('dist');
 const model = { name: 'oce-model', root: true, features: ['alloc', 'default', 'std'] };
 const semantics = { name: 'oce-semantics', root: true, features: [] };
@@ -34,7 +36,7 @@ assert.throws(() => documentedFeatures([[model, ...consumer]]), /oce-model in an
 assert.throws(() => documentedFeatures([[{ ...model, features: ['alloc'] }], consumer]),
   /oce-model documentation lacks feature std/);
 console.log('Rejected reversed and same-wave dependencies and missing documented features');
-const pointKey = readFileSync('dist/api/oce_semantics/enum.PointKey.html', 'utf8');
+const pointKey = readFileSync(join(api, 'oce_semantics/enum.PointKey.html'), 'utf8');
 checkPointKey(pointKey);
 assert.throws(() => checkPointKey(pointKey.replace('../oce_model/struct.ConnectorId.html', '#')),
   /PointKey must link/);
@@ -60,8 +62,8 @@ try {
 const root = mkdtempSync(join(engine.root, 'target/site-'));
 try {
   reserveApi(root);
-  const doc = join(root, 'api');
-  const expected = pages('dist/api');
+  const doc = join(root, section, 'api');
+  const expected = pages(api);
   const crates = Object.keys(build.documentedFeatures);
   for (const crate of crates) assert(expected.includes(`${crate.replace('-', '_')}/index.html`), crate);
   for (const flag of ['RUSTDOCFLAGS', 'CARGO_ENCODED_RUSTDOCFLAGS']) {
@@ -72,13 +74,13 @@ try {
     buildRustdoc(root, env);
     assert.deepEqual(pages(doc), expected, `${flag} changed the public page set`);
     for (const path of expected) {
-      assert(readFileSync(join(doc, path)).equals(readFileSync(join('dist/api', path))), `${flag}: ${path}`);
+      assert(readFileSync(join(doc, path)).equals(readFileSync(join(api, path))), `${flag}: ${path}`);
     }
     console.log(`Sanitized inherited ${flag}=--document-private-items: ${expected.length} public HTML files identical across ${crates.length} crates`);
     rmSync(doc, { recursive: true });
   }
   mkdirSync(join(doc, 'oce_graph'), { recursive: true });
-  cpSync('dist/api/crates.js', join(doc, 'crates.js'));
+  cpSync(join(api, 'crates.js'), join(doc, 'crates.js'));
   writeFileSync(join(doc, 'oce_graph/index.html'), '<main><span title="Restricted Visibility">🔒</span></main>');
   assert.throws(() => reserveApi(root), /collision/);
   assert.throws(() => integrate(doc), /Restricted item in oce_graph/);
@@ -102,8 +104,8 @@ try {
   writeFileSync(asset, search);
   writeFileSync(join(doc, 'oce_api/struct.Engine.html'), 'old signatures');
   assert.throws(check, /Stale output/);
-  cpSync('dist/api/oce_api/struct.Engine.html', join(doc, 'oce_api/struct.Engine.html'));
-  writeFileSync(join(root, 'explore/api/index.html'), 'another guide');
+  cpSync(join(api, 'oce_api/struct.Engine.html'), join(doc, 'oce_api/struct.Engine.html'));
+  writeFileSync(join(root, section, 'explore/api/index.html'), 'another guide');
   assert.throws(check, /Stale output/);
   console.log('Matched build; rejected collisions, restricted item, mismatched identities, missing search, stale API and guide');
 } finally {

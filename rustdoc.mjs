@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSy
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { builder, requireProductionInputs } from './assemble.mjs';
-import { base, libraryPin, release, revision, upgradeFrom, version } from './src/guide.mjs';
+import { base, libraryPin, release, revision, section, upgradeFrom, version } from './src/guide.mjs';
 import { edition } from './src/identity.mjs';
 import { engine } from './src/sources.mjs';
 
@@ -23,6 +23,7 @@ const packages = waves.flat().sort();
 const selections = waves.map(wave => wave.flatMap(name => ['-p', name]));
 const crateNames = packages.map(name => name.replace('-', '_'));
 const manifest = 'build.json';
+const api = `${section}api`;
 /** @param {string} tool @param {...string} args */
 function run(tool, ...args) {
   return execFileSync(tool, args, { cwd: engine.root, encoding: 'utf8' }).trim();
@@ -104,7 +105,7 @@ export function outputs(root) {
     if (path !== manifest) paths.push(path);
   }
   for (const path of paths.sort()) {
-    hashes[path.startsWith('api/') ? 'api' : 'guide'].update(`${path}\0${sha(join(root, path))}\n`);
+    hashes[path.startsWith(`${api}/`) ? 'api' : 'guide'].update(`${path}\0${sha(join(root, path))}\n`);
   }
   return { guide: hashes.guide.digest('hex'), api: hashes.api.digest('hex') };
 }
@@ -118,7 +119,7 @@ export function verifyBuild(root) {
 
 /** @param {string} root */
 export function reserveApi(root) {
-  for (const path of ['api', manifest]) assert(!existsSync(join(root, path)), `Output collision: ${path}`);
+  for (const path of [api, manifest]) assert(!existsSync(join(root, path)), `Output collision: ${path}`);
 }
 
 /** @param {string} doc */
@@ -185,7 +186,8 @@ export function buildRustdoc(out, env) {
     rmSync(join(doc, '.lock'), { force: true });
     integrate(doc);
     reserveApi(out);
-    renameSync(doc, join(out, 'api'));
+    mkdirSync(join(out, section), { recursive: true });
+    renameSync(doc, join(out, api));
   } finally {
     rmSync(target, { recursive: true, force: true });
   }
