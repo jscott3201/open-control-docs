@@ -12,7 +12,7 @@ The documentation site of three projects:
 
 ## Where things live
 
-The texts stay in the project that they describe. This repository holds the site around them: the look, the start page, the search, the checks, and the pins that say which version of each project the site shows.
+The texts stay in the project that they describe. This repository holds the site around them: the look, the start page, the search, the checks, and the pins that say which version of each project the site shows. [How the site is built](docs/how-the-site-is-built.md) explains it.
 
 ## Something is wrong or missing
 
