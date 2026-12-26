@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { readdirSync } from 'node:fs';
+import { availableParallelism } from 'node:os';
 import { apiJourney } from './api-journey.mjs';
 import { preview } from 'astro';
 import { chromium } from 'playwright';
@@ -78,62 +79,69 @@ async function checkFragmentControls(page) {
   console.log('Cross-page fragments: destination-only accepted, source-only rejected');
 }
 
+/** @param {import('playwright').Browser} browser @param {number} width @param {string} theme */
+async function sweepPages(browser, width, theme) {
+  const context = await browser.newContext({ viewport: { width, height: 900 } });
+  const page = await context.newPage();
+  page.on('pageerror', error => problems.push(error.message));
+  page.on('response', r => {
+    if (r.status() === 404 && r.url() === local + missingPath && r.request().isNavigationRequest()) return;
+    if (r.status() >= 400) problems.push(`${r.status()} ${r.url()}`);
+  });
+  await page.goto(local + base);
+  await page.locator('starlight-theme-select select:visible').first().selectOption(theme);
+  for (const path of [missingPath, ...routes, ...chapters]) {
+    const missing = path === missingPath;
+    const response = await page.goto(local + path);
+    assert.equal(response?.status(), missing ? 404 : 200, path);
+    assert.equal(await page.locator('html').getAttribute('data-theme'), theme);
+    const canonical = missing ? `${site}404.html` : path;
+    assert.equal(await page.locator('link[rel=canonical]').getAttribute('href'), origin + canonical);
+    assert.equal(await page.locator('h1').count(), 1);
+    if (missing) {
+      assert.equal(await page.locator('h1').innerText(), 'Page not found');
+      const chapter = page.getByRole('link', { name: 'engineering book' });
+      assert.equal(await chapter.getAttribute('href'), `${book}architecture.html`);
+    }
+    assert((await page.locator('body').textContent())?.includes(revision));
+    const overflow = await page.evaluate(async () => {
+      await document.fonts.ready;
+      return document.documentElement.scrollWidth > innerWidth;
+    });
+    if (overflow) problems.push(`${width} ${path} overflows`);
+    const cut = await page.locator('.site-title span').last().evaluate(e => e.scrollWidth > e.clientWidth);
+    if (cut) problems.push(`${width} ${path} cuts the site title`);
+    if (width === 320 || width === 1440) {
+      if (missing || theme === 'light') await checkLinks(page);
+      const { violations } = await new AxeBuilder({ page })
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+      for (const v of violations) {
+        problems.push(`${width} ${theme} ${path} ${v.id}: ${v.nodes[0]?.failureSummary} ${v.nodes[0]?.target}`);
+      }
+    }
+    if (screenshots && [320, 390, 1440].includes(width)) {
+      const name = canonical.slice(site.length).replaceAll('/', '-') || 'home-';
+      await page.screenshot({ path: `${screenshots}/${name}${width}-${theme}.png`, fullPage: !chapters.includes(path) });
+    }
+  }
+  console.log(`${width} ${theme}: ${routes.length + chapters.length} routes + nested 404`);
+  if (width === 320) {
+    await page.locator('.sl-menu-button').click();
+    await page.locator('#starlight__sidebar').getByText('Test an economizer', { exact: true }).click();
+    assert.equal(new URL(page.url()).pathname, `${base}start/sequence/`);
+  }
+  await context.close();
+}
+
+// Each width and theme has a browser context of its own, so several can run beside each other. The
+// narrowest and the widest go first: they also run axe and follow the links, which takes longest.
 /** @param {import('playwright').Browser} browser */
 async function sweep(browser) {
-  for (const width of [320, 390, 768, 1024, 1440]) {
-    const context = await browser.newContext({ viewport: { width, height: 900 } });
-    const page = await context.newPage();
-    page.on('pageerror', error => problems.push(error.message));
-    page.on('response', r => {
-      if (r.status() === 404 && r.url() === local + missingPath && r.request().isNavigationRequest()) return;
-      if (r.status() >= 400) problems.push(`${r.status()} ${r.url()}`);
-    });
-    await page.goto(local + base);
-    for (const theme of ['light', 'dark']) {
-      await page.locator('starlight-theme-select select:visible').first().selectOption(theme);
-      for (const path of [missingPath, ...routes, ...chapters]) {
-        const missing = path === missingPath;
-        const response = await page.goto(local + path);
-        assert.equal(response?.status(), missing ? 404 : 200, path);
-        assert.equal(await page.locator('html').getAttribute('data-theme'), theme);
-        const canonical = missing ? `${site}404.html` : path;
-        assert.equal(await page.locator('link[rel=canonical]').getAttribute('href'), origin + canonical);
-        assert.equal(await page.locator('h1').count(), 1);
-        if (missing) {
-          assert.equal(await page.locator('h1').innerText(), 'Page not found');
-          const chapter = page.getByRole('link', { name: 'engineering book' });
-          assert.equal(await chapter.getAttribute('href'), `${book}architecture.html`);
-        }
-        assert((await page.locator('body').textContent())?.includes(revision));
-        const overflow = await page.evaluate(async () => {
-          await document.fonts.ready;
-          return document.documentElement.scrollWidth > innerWidth;
-        });
-        if (overflow) problems.push(`${width} ${path} overflows`);
-        const cut = await page.locator('.site-title span').last().evaluate(e => e.scrollWidth > e.clientWidth);
-        if (cut) problems.push(`${width} ${path} cuts the site title`);
-        if (width === 320 || width === 1440) {
-          if (missing || theme === 'light') await checkLinks(page);
-          const { violations } = await new AxeBuilder({ page })
-            .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
-          for (const v of violations) {
-            problems.push(`${width} ${theme} ${path} ${v.id}: ${v.nodes[0]?.failureSummary} ${v.nodes[0]?.target}`);
-          }
-        }
-        if (screenshots && [320, 390, 1440].includes(width)) {
-          const name = canonical.slice(site.length).replaceAll('/', '-') || 'home-';
-          await page.screenshot({ path: `${screenshots}/${name}${width}-${theme}.png`, fullPage: !chapters.includes(path) });
-        }
-      }
-      console.log(`${width} ${theme}: ${routes.length + chapters.length} routes + nested 404`);
-    }
-    if (width === 320) {
-      await page.locator('.sl-menu-button').click();
-      await page.locator('#starlight__sidebar').getByText('Test an economizer', { exact: true }).click();
-      assert.equal(new URL(page.url()).pathname, `${base}start/sequence/`);
-    }
-    await context.close();
-  }
+  const waiting = [320, 1440, 390, 768, 1024].flatMap(width => ['light', 'dark'].map(theme => ({ width, theme })));
+  const worker = async () => {
+    for (let next = waiting.shift(); next; next = waiting.shift()) await sweepPages(browser, next.width, next.theme);
+  };
+  await Promise.all(Array.from({ length: Math.min(4, availableParallelism()) }, worker));
 }
 
 /** @param {import('playwright').Browser} browser */
