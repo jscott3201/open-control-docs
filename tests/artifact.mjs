@@ -3,6 +3,7 @@ import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writ
 import { join } from 'node:path';
 import { load } from 'cheerio';
 import { buildRustdoc, documentedFeatures, identity, integrate, reserveApi, verifyBuild } from '../rustdoc.mjs';
+import pins from '../pins.json' with { type: 'json' };
 import { section } from '../src/guide.mjs';
 import { engine } from '../src/sources.mjs';
 
@@ -43,6 +44,7 @@ assert.throws(() => checkPointKey(pointKey.replace('../oce_model/struct.Connecto
 // Challenge metadata generation outside the CI wrapper. Comparing two
 // identities alone would miss an equally malformed duplicate marker in both.
 const build = JSON.parse(readFileSync('dist/build.json', 'utf8')).build;
+assert.deepEqual([build.tag, build.revision], [pins.engine.tag, pins.engine.commit], 'The manifest names another version than pins.json');
 const color = process.env.CARGO_TERM_COLOR;
 try {
   process.env.CARGO_TERM_COLOR = 'always';
