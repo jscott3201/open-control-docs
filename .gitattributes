@@ -1,0 +1,3 @@
+* text=auto eol=lf
+# IBM's font files and licence text (CRLF upstream) are kept byte for byte; SHA256SUMS beside them pins them.
+src/theme/fonts/** -text

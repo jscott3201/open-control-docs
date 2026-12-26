@@ -14,6 +14,86 @@ The documentation site of three projects:
 
 The texts stay in the project that they describe. This repository holds the site around them: the look, the start page, the search, the checks, and the pins that say which version of each project the site shows. [How the site is built](docs/how-the-site-is-built.md) explains it.
 
+## Build and check the site
+
+You need Git, Node 26, Python 3 and [rustup](https://rustup.rs/), which fetches the Rust version that the engine asks for.
+
+```sh
+npm ci
+npx playwright install chromium
+npm run verify
+npm run preview
+```
+
+Then open <http://localhost:4321/open-control-docs/>.
+
+`npm run verify` fetches the engine at its pin into `sources/engine`, checks types and style, builds the site into `dist/` and tests the result: links, headings, texts, colours, fonts, keyboard, search, print, and reading without scripts. It takes about two minutes.
+
+`npm run commands` follows the engine's guide: it clones the release, runs the commands of the pages and builds a small project against it. It takes about half a minute and needs a network.
+
+A build takes nothing but two commits, the engine's and this repository's. It stops if either checkout has a changed or a new file, so commit your work before you build. `dist/build.json` names both commits, the tools and a checksum of the pages and of the Rust reference. `npm run preview` refuses files that no longer match it.
+
+`CHECK_EXTERNAL=1` also requests every link that leaves the site, and `DOCS_SCREENSHOTS=<folder>` saves pictures of the pages. Both belong in front of `npm test`.
+
+## Edit
+
+`npm run dev` shows an edit at once. It has no search and no Rust reference. Run `npm run sources` once before it.
+
+The chapters under `docs/` come from the engine. To see your edits of them, point the server at your checkout of the engine:
+
+```sh
+DOCS_SOURCE_ENGINE=../open-control-engine npm run dev
+```
+
+A chapter then stands at an address such as `/open-control-docs/engine/reference/docs-architecture.html/`. A production build refuses this variable.
+
+## Move the pin to a new release
+
+`pins.json` names a release tag and its full commit. This prints the commit of a tag:
+
+```sh
+git ls-remote https://github.com/jscott3201/open-control-engine 'refs/tags/v0.14.0^{}'
+```
+
+1. Change both values, and run `npm run sources`.
+2. Review what the guide says about versions: `src/cited.mjs`, and the pages in `src/content/docs/engine/`.
+3. Give each new chapter of the engine a place in `src/chapters.mjs`. A design note that is not for readers goes into `src/drafts.json`. The build stops until every file under the engine's `docs/` is in one of the two.
+4. Run `npm run verify` and `npm run commands`.
+
+## How it fits together
+
+| File | What it does |
+| -- | -- |
+| `fetch-sources.mjs`, `src/sources.mjs` | Fetch the pinned commit and check it. Only `src/sources.mjs` knows where it is. |
+| `src/guide.mjs`, `src/identity.mjs` | Addresses, left column, version |
+| `src/reference.mjs` | The engine's chapters, read from its Markdown |
+| `assemble.mjs` | Gives each chapter its address, and copies the files that go with it |
+| `rustdoc.mjs` | The Rust reference and `build.json` |
+| `src/theme/` | Colours, type and fonts |
+| `tests/` | The checks of the built site |
+
+Below `/open-control-docs/engine/`, a page keeps the path that it had in the engine's old book. Pages that forward an old address rely on that.
+
+**The old book.** Until this site replaces it, two checks compare the two. `tests/parity.mjs` compares headings, tables, code and text of every chapter with the engine's Markdown. `tests/book-v0.11.0.json` lists the addresses and headings of the book of 0.11.0, recorded with `tests/capture.mjs`, and each must still lead somewhere. To compare with the rendered book as well, run `bash scripts/docs/release-book.sh local` in `sources/engine`, and then `npm run parity -- --rendered` here.
+
+**Theme and fonts.** `src/theme/theme.css` is a copy. Its header names the commit and lists what differs, and a colour changes at the master first. `src/guide.css` has only the layout and takes every colour from the theme. The fonts are IBM's own split files from the folder `fonts/split/woff2/` of its packages, and their `unicode-range` values come from the stylesheets in the same folder. To update a family, replace all its files from one release, then `LICENSE.txt`, the ranges, `SHA256SUMS` and the versions in [the notices](THIRD-PARTY-NOTICES.md). Copy the files: IBM's packages run a telemetry program when npm installs them.
+
+## Held dependencies
+
+Three packages that others bring in are held at patched versions by `overrides` in `package.json`, because no release of `cheerio`, `cheerio-select` or `svgo` asks for one yet. They run only while the site is built and tested, and none is part of the site.
+
+| Package | Held at | Asked for by | Remove when |
+| -- | -- | -- | -- |
+| `css-what` | 8.1.0 | `svgo` and `css-select` 6 (`^7.0.0`), `cheerio-select` and `css-select` 5 (`^6.1.0`) | all of them ask for 8.1.0 or later |
+| `domutils` | 4.1.2, through `domutils-compat/` | `cheerio`, `cheerio-select`, `htmlparser2` and both `css-select` versions (`^3`) | see below |
+| `parse5` | 8.1.1 | `cheerio` and its two parse5 adapters (`^7`) | all of them ask for 8.1.1 or later |
+
+`domutils` 4 no longer exports `isTag`, which the selectors of `cheerio` 1.2.0 still call ([cheeriojs/cheerio#5852](https://github.com/cheeriojs/cheerio/issues/5852)). `domutils-compat/` is a local package that adds that one export back. The override gives it to every package that asks for `domutils`, and gives `domutils` 4.1.2 to `domutils-compat` alone. The real package keeps its own name in the lock file, so that GitHub still reports a new advisory for it.
+
+`tests/overrides.mjs` fails with "remove domutils-compat" once the installed `cheerio`, `cheerio-select` and `css-select` no longer ask for `domutils` 3. Then delete the folder, that test and its call, the `domutils` development dependency and override, and what this section says about them. If `svgo` still brings in `css-select` 6, hold `domutils` at the exact patched version instead: `svgo` does not use the missing export.
+
+After changing an override, run `npm install`, `npm audit` and `npm run verify`, and compare the built site with the one from before.
+
 ## Something is wrong or missing
 
 * **In a text:** open an issue in the project that it describes: [engine](https://github.com/jscott3201/open-control-engine/issues), [library](https://github.com/jscott3201/open-control-library/issues) or [ontology](https://github.com/jscott3201/open-control-ontology/issues).
@@ -23,4 +103,4 @@ This repository has no issues of its own, so there is one place for each questio
 
 ## Licence
 
-Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or [MIT licence](LICENSE-MIT), at your option.
+Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or [MIT licence](LICENSE-MIT), at your option. The fonts have [their own licence](THIRD-PARTY-NOTICES.md).
