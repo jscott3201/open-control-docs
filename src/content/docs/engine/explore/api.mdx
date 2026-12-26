@@ -2,7 +2,7 @@
 title: Find an oce-api method
 description: Choose Rust facade calls for loading, inspecting, running, exporting and restoring a model.
 ---
-import { base, book, promotion } from '../../../guide.mjs';
+import { base, book } from '../../../guide.mjs';
 export const api = `${base}api/oce_api/`;
 export const engine = `${api}struct.Engine.html#method.`;
 
@@ -32,11 +32,10 @@ without becoming a required observation.
 For a point browser, iterate <a href={`${engine}io`}>`Engine::io()`</a> or use
 `io().to_vec()` for owned connector rows. The host filters by controlled device.
 
-{promotion ? <p><a href={`${engine}point_list`}>point_list(None)</a> mirrors the full inventory.
-A device filter is refused.</p> : <p><a href={`${engine}point_list`}>point_list()</a> returns executable
-root declarations only when the model requests a list. Inspect{' '}
-<a href={`${engine}semantic_interface`}>semantic_interface()</a> for ordered evidence and{' '}
-<a href={`${book}index.html#inspect-the-interface`}>compare the CLI views</a>.</p>}
+<a href={`${engine}point_list`}>point_list()</a> returns executable
+root declarations only when the model requests a list. Inspect
+<a href={`${engine}semantic_interface`}>semantic_interface()</a> for ordered evidence and
+<a href={`${book}index.html#inspect-the-interface`}>compare the CLI views</a>.
 
 ## Did the frame run?
 
@@ -50,14 +49,14 @@ don’t execute again to retrieve it. For a refusal, handle the typed
 
 * **Interchange:** call <a href={`${engine}export_cxf`}>`export_cxf`</a>. On success, check
   <a href={`${api}struct.ExportReport.html#method.complete`}>`ExportReport::complete()`</a>.
-  {!promotion && 'Losing a captured endpoint returns io-identity-loss with no bytes or report.'}
+  Losing a captured endpoint returns io-identity-loss with no bytes or report.
 * **Startup:** <a href={`${engine}compile_blob`}>`compile_blob`</a> captures a compiled
   schedule. Keep the original model so you can rebuild it after an upgrade.
 * **Continuation:** pair <a href={`${engine}state_snapshot`}>`state_snapshot`</a> and <a href={`${engine}restore_state`}>`restore_state`</a>
   for compatible state. A compiled schedule alone won’t resume the last frame.
-  {!promotion && <span>A snapshot names its program by an identity. Save{' '}
-  <a href={`${engine}program_manifest`}><code>program_manifest</code></a> once for each program if
-  you want to know what changed when a restore is refused.</span>}
+  A snapshot names its program by an identity. Save
+  <a href={`${engine}program_manifest`}>`program_manifest`</a> once for each program if
+  you want to know what changed when a restore is refused.
 
 See the engineering book’s <a href={`${book}facade-contracts.html`}>versioned facade contracts</a>
 for guarantees and the <a href={`${base}explore/design/`}>host boundary</a> for recovery decisions.

@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict';
-import { currentAssets, frozenAssets } from './assets.mjs';
+import { currentAssets } from './assets.mjs';
 import { readFileSync, readdirSync } from 'node:fs';
 import { load } from 'cheerio';
 import { assets, chapters, drafts } from '../src/chapters.mjs';
 import { base, libraryPin, origin, release, revision, source, upgradeFrom } from '../src/guide.mjs';
 import { checkInstall } from './install.mjs';
 import { checkProse } from './prose.mjs';
-import { independentPins } from './promotion-checks.mjs';
 import { checkManifest, markdown } from '../src/reference.mjs';
 import legacy from './book-v0.11.0.json' with { type: 'json' };
 import { checkExternal } from './links.mjs';
@@ -14,7 +13,6 @@ import { checkExternal } from './links.mjs';
 const files = new Set(readdirSync('dist', { recursive: true, encoding: 'utf8' }));
 checkInstall('dist');
 checkProse('dist');
-independentPins();
 /** @type {Map<string, Set<string>>} */
 const targets = new Map();
 /** @type {[string,string,string?][]} */
@@ -131,7 +129,6 @@ const edited = path => path === diagram ? Buffer.from('<svg><!-- revised --></sv
 currentAssets(assets, edited, edited);
 assert.throws(() => currentAssets(assets, edited, built), /Stale asset/);
 assert.throws(() => currentAssets(assets.filter(p => p !== diagram), current, built), /Missing legacy asset/);
-assert.throws(() => frozenAssets(() => Buffer.from('changed')), /Frozen asset mismatch/);
 for (const c of chapters) assert.equal(indexed.has(c.path), !c.historical, c.path);
 for (const path of ['print.html', 'quickstart.html', 'toc.html', '404.html']) assert(!indexed.has(path));
 for (const path of ['archive/index.html', 'explore/api/index.html', 'start/sequence/index.html', 'start/workflow/index.html']) assert(indexed.has(path));

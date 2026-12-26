@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { fontLicence } from '../assemble.mjs';
-import { base, book, promotion } from '../src/guide.mjs';
+import { base, book } from '../src/guide.mjs';
 
 const looks = /** @type {const} */ ([
   { name: 'light', colorScheme: 'light', contrast: 'no-preference', floor: 4.5 },
@@ -401,8 +401,7 @@ async function signs(browser, local, problems) {
     for (const [sign, where] of drawn) {
       if (!listed.includes(sign)) problems.push(`${family} did not draw ${label(sign)}: ${where}`);
     }
-    // The release rehearsal builds the chapters of an older tag, which have fewer signs.
-    for (const sign of listed) if (!promotion && !drawn.has(sign)) problems.push(`${family}: ${label(sign)} needs no fallback any more`);
+    for (const sign of listed) if (!drawn.has(sign)) problems.push(`${family}: ${label(sign)} needs no fallback any more`);
     for (const [signs, reason] of fallback[family]) console.log(`Fallback · ${family} · ${[...signs].map(label).join(', ')} · ${reason}`);
   }
   await page.close();

@@ -3,7 +3,7 @@ title: Edit and replay a sequence
 description: Change an economizer threshold, validate the wiring, exchange CXF and test the switch’s memory.
 ---
 import { Code } from '@astrojs/starlight/components';
-import { base, book, promotion, sequence, source } from '../../../guide.mjs';
+import { base, book, sequence, source } from '../../../guide.mjs';
 
 The <a href={`${base}start/sequence/`}>warm and cool tests</a> pass.
 Would raising the enable threshold from 1 K to 3 K change either result?
@@ -25,8 +25,8 @@ Open both files. Only the parameter should change. Follow `dTHys` into
 validation and two loaded blocks. Check warnings and compare `content_id`
 with the original. A valid wire can still be the wrong wire.
 
-{!promotion && <p>Before wiring a host, <a href={`${book}index.html#inspect-the-interface`}>compare points, points --all and doc</a>.
-The original requests no point list, yet needs two inputs in kelvin.</p>}
+Before wiring a host, <a href={`${book}index.html#inspect-the-interface`}>compare points, points {'--all'} and doc</a>.
+The original requests no point list, yet needs two inputs in kelvin.
 
 ## Exchange CXF
 

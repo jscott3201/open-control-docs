@@ -15,11 +15,8 @@ function git(...args) {
 }
 try {
   const manifest = join(root, 'drafts.json');
-  const read = () => draftFiles(false, manifest);
+  const read = () => draftFiles(manifest);
   assert.throws(read, /ENOENT/);
-  assert.deepEqual(draftFiles(true, manifest), [
-    'docs/design/aligned-grid-steps.md', 'docs/design/trend-gaps.md',
-  ]);
   writeFileSync(manifest, '[invalid');
   assert.throws(read, SyntaxError);
   writeFileSync(manifest, '[]');
@@ -35,7 +32,7 @@ try {
   assert.deepEqual(read(), ['docs/design/new-note.md']);
   const link = join(root, 'link.json');
   symlinkSync(manifest, link);
-  assert.throws(() => draftFiles(false, link), /regular/);
+  assert.throws(() => draftFiles(link), /regular/);
   rmSync(link);
   rmSync(manifest);
   const files = execFileSync('git', ['ls-files', '-z', 'docs'], { cwd: '..', encoding: 'utf8' })
@@ -44,7 +41,7 @@ try {
   assert.throws(() => checkManifest([...files, 'docs/design/unregistered.md']));
   const omitted = drafts[0] ?? 'docs/README.md';
   assert.throws(() => checkManifest(files.filter(file => file !== omitted)));
-  console.log('Draft syntax, promotion pins and exact documentation inventory checked');
+  console.log('Draft syntax and exact documentation inventory checked');
 
   git('init', '-q');
   const chapter = join(root, 'chapter.md');

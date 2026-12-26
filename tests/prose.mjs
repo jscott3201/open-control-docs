@@ -2,12 +2,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { load } from 'cheerio';
-import { promotion, revision, version } from '../src/guide.mjs';
+import { revision, version } from '../src/guide.mjs';
 
-const tag = promotion?.publication.tagName;
-const checkout = tag ? 'the annotated release tag.' : 'this preview commit. Local commits may not be available on GitHub.';
-const target = tag ? `the local ${tag} rehearsal at` : 'unreleased commit';
-const label = `${tag ? `Rehearsal ${tag}` : 'Unreleased'} · ${revision}`;
+const checkout = 'this preview commit. Local commits may not be available on GitHub.';
+const target = 'unreleased commit';
+const label = `Unreleased · ${revision}`;
 
 /** @param {string} install @param {string} scope */
 function verify(install, scope) {
@@ -30,16 +29,10 @@ export function checkProse(root) {
   const limits = load(scope)('main').text().replace(/\s+/g, ' ');
   const library = load(readFileSync(join(root, 'explore/library/index.html')))('main').text().replace(/\s+/g, ' ');
   const api = load(readFileSync(join(root, 'explore/api/index.html')))('main').text().replace(/\s+/g, ' ');
-  if (promotion) {
-    assert(api.includes('mirrors the full inventory. A device filter is refused.'));
-    assert(limits.includes('inventory and frame methods and supply site mappings'));
-    assert(library.includes('This version has no offline binding command.'));
-  } else {
-    assert(api.includes('Inspect semantic_interface() for ordered evidence and compare the CLI views.'));
-    assert(limits.includes('inventory reports and offline binding decisions'));
-    assert(limits.includes('migration checklist for changed results'));
-    assert(library.includes('plan lifetime and revalidation before reusing'));
-  }
+  assert(api.includes('Inspect semantic_interface() for ordered evidence and compare the CLI views.'));
+  assert(limits.includes('inventory reports and offline binding decisions'));
+  assert(limits.includes('migration checklist for changed results'));
+  assert(library.includes('plan lifetime and revalidation before reusing'));
   assert.throws(() => verify(install.replace(checkout, 'another checkout'), scope), /Wrong checkout prose/);
   assert.throws(() => verify(install.replaceAll(revision, 'wrong'), scope), /Wrong expected SHA/);
   assert.throws(() => verify(install.replace(`oce ${version}`, 'oce wrong'), scope), /Wrong CLI version/);

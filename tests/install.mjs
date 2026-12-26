@@ -6,12 +6,11 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { load } from 'cheerio';
-import { promotion, quickstart, repository, revision, sequence, vectors, version } from '../src/guide.mjs';
+import { quickstart, repository, revision, sequence, vectors, version } from '../src/guide.mjs';
 import { verifyPreview } from '../rustdoc.mjs';
 
-const tag = promotion?.publication.tagName;
-const ref = tag ? `refs/tags/${tag}` : revision;
-const selector = tag ? `tag = "${tag}"` : `rev = "${revision}"`;
+const ref = revision;
+const selector = `rev = "${revision}"`;
 const samples = 'time,TOut,TOutCut\n0,300,295\n60,294.5,295\n120,293,295\n180,294.5,295\n240,296,295\n';
 const dependency = `[dependencies]\noce-api = { git = "${repository}", ${selector} }`;
 
@@ -59,7 +58,7 @@ function exercise(checkout, local) {
     return execFileSync(tool, args, { cwd, env, encoding: 'utf8' }).trim();
   }
   assert.equal(run('git', 'rev-parse', 'HEAD'), revision);
-  const expectedTree = promotion?.tree ?? run('git', '-C', local, 'rev-parse', `${revision}^{tree}`);
+  const expectedTree = run('git', '-C', local, 'rev-parse', `${revision}^{tree}`);
   assert.equal(run('git', 'rev-parse', 'HEAD^{tree}'), expectedTree, 'Unexpected detached checkout tree');
   assert.equal(run('git', 'status', '--porcelain'), '');
   assert.equal(spawnSync('git', ['symbolic-ref', '-q', 'HEAD'], { cwd }).status, 1);
@@ -104,30 +103,28 @@ function exercise(checkout, local) {
     assert.deepEqual(trace.outputs[0].values, [false, false, model === sequence, model === sequence, false]);
   }
   console.log('Threshold variant: CXF round trip and both five-frame replays passed');
-  if (!promotion) {
-    const { counts } = JSON.parse(run(cli, 'points', '--all', sequence, '--json'));
-    assert.deepEqual([counts.listed, counts.declarations, counts.connectors, counts.required_inputs,
-      counts.receipts, counts.aliases], [0, 3, 5, 2, 1, 1]);
-    const fixtures = 'crates/leverage/oce-bind/tests';
-    const request = JSON.parse(readFileSync(join(cwd, fixtures, 'request.json'), 'utf8'));
-    /** @param {number} status */
-    function bind(status) {
-      const decision = spawnSync(cli, ['bind', '-', '--subject', `${fixtures}/gain.cxf.json`,
-        '--index', `${fixtures}/equipment.json`, '--json'], { cwd, input: JSON.stringify(request), encoding: 'utf8' });
-      assert.equal(decision.status, status);
-      return JSON.parse(decision.stdout);
-    }
-    assert.equal(bind(0).result.rows[0].selected.point, 'urn:x');
-    request.host.domains = [];
-    const gap = bind(1);
-    assert.equal(gap.findings[0].code, 'binding-refused');
-    assert.deepEqual(gap.result.rows[0].reasons, [['missing-kind', 'urn:x']]);
-    request.unexpected = true;
-    const invalid = bind(2);
-    assert.equal(invalid.errors[0].code, 'invalid-request');
-    assert(!('result' in invalid));
-    console.log('Inventory roles and offline binding exits 0, 1 and 2 passed');
+  const { counts } = JSON.parse(run(cli, 'points', '--all', sequence, '--json'));
+  assert.deepEqual([counts.listed, counts.declarations, counts.connectors, counts.required_inputs,
+    counts.receipts, counts.aliases], [0, 3, 5, 2, 1, 1]);
+  const fixtures = 'crates/leverage/oce-bind/tests';
+  const request = JSON.parse(readFileSync(join(cwd, fixtures, 'request.json'), 'utf8'));
+  /** @param {number} status */
+  function bind(status) {
+    const decision = spawnSync(cli, ['bind', '-', '--subject', `${fixtures}/gain.cxf.json`,
+      '--index', `${fixtures}/equipment.json`, '--json'], { cwd, input: JSON.stringify(request), encoding: 'utf8' });
+    assert.equal(decision.status, status);
+    return JSON.parse(decision.stdout);
   }
+  assert.equal(bind(0).result.rows[0].selected.point, 'urn:x');
+  request.host.domains = [];
+  const gap = bind(1);
+  assert.equal(gap.findings[0].code, 'binding-refused');
+  assert.deepEqual(gap.result.rows[0].reasons, [['missing-kind', 'urn:x']]);
+  request.unexpected = true;
+  const invalid = bind(2);
+  assert.equal(invalid.errors[0].code, 'invalid-request');
+  assert(!('result' in invalid));
+  console.log('Inventory roles and offline binding exits 0, 1 and 2 passed');
   const expected = run('cargo', 'run', '--locked', '-p', 'oce-api', '--example', 'quickstart');
   const lines = expected.split('\n');
   assert.equal(lines.length, 5);
@@ -142,7 +139,7 @@ function exercise(checkout, local) {
   writeFileSync(join(consumer, 'src/main.rs'), readFileSync(join(cwd, quickstart)), { flag: 'wx' });
   run('cargo', 'generate-lockfile', '--manifest-path', manifest);
   const lock = readFileSync(join(consumer, 'Cargo.lock'), 'utf8');
-  assert(lock.includes(`name = "oce-api"\nversion = "${version}"\nsource = "git+${pathToFileURL(local).href}?${tag ? `tag=${tag}` : `rev=${revision}`}#${revision}"`));
+  assert(lock.includes(`name = "oce-api"\nversion = "${version}"\nsource = "git+${pathToFileURL(local).href}?rev=${revision}#${revision}"`));
   assert.equal(run('cargo', 'run', '--locked', '--manifest-path', manifest), expected);
   assert.equal(run('git', 'status', '--porcelain', '--untracked-files=all'), '', 'Guide exercise changed the detached checkout');
   console.log(`Standalone ${selector} resolved to ${revision}; Quickstart and consumer matched all five frames`);

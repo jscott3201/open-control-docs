@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { lstatSync, readFileSync } from 'node:fs';
-import { promotion } from './guide.mjs';
 
 // Publication order is also the reading order of the printable reference.
 const current = [
@@ -20,24 +19,19 @@ const archive = [
   'periodic-sample-index', 'runtime-warnings', 'registry-index', 'internal-nonfinite',
 ];
 
-// The historical rehearsal uses the promotion's inventory, never development data.
-/** @param {boolean} historical @param {string} file */
-export function draftFiles(historical, file) {
-  let names = ['aligned-grid-steps', 'trend-gaps'];
-  if (!historical) {
-    const stat = lstatSync(file);
-    assert(stat.isFile() && stat.size <= 65536, 'Expected a small regular draft manifest');
-    const data = JSON.parse(readFileSync(file, 'utf8'));
-    assert(Array.isArray(data), 'Expected a draft slug array');
-    for (const slug of data) {
-      assert(typeof slug === 'string' && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug), 'Invalid draft slug');
-    }
-    assert.equal(new Set(data).size, data.length, 'Duplicate draft slug');
-    names = data;
+/** @param {string} file */
+export function draftFiles(file) {
+  const stat = lstatSync(file);
+  assert(stat.isFile() && stat.size <= 65536, 'Expected a small regular draft manifest');
+  const data = JSON.parse(readFileSync(file, 'utf8'));
+  assert(Array.isArray(data), 'Expected a draft slug array');
+  for (const slug of data) {
+    assert(typeof slug === 'string' && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug), 'Invalid draft slug');
   }
-  return names.map(name => `docs/design/${name}.md`);
+  assert.equal(new Set(data).size, data.length, 'Duplicate draft slug');
+  return data.map(name => `docs/design/${name}.md`);
 }
-export const drafts = draftFiles(Boolean(promotion), 'src/drafts.json');
+export const drafts = draftFiles('src/drafts.json');
 
 // Titles come from the canonical first heading, including inline code.
 export const chapters = [
