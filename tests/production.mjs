@@ -18,7 +18,8 @@ const destinations = new Set([...routes, ...[...Object.keys(legacy.pages), ...as
 for (const file of readdirSync(`dist/${section}api/oce_api`)) {
   if (file.endsWith('.html')) destinations.add(`${base}api/oce_api/${file}`);
 }
-const missingPath = `${base}nested/absent/`;
+// One page answers for every wrong address, above the engine's section and in it.
+const missingPaths = [`${site}absent/`, `${base}nested/absent/`];
 const screenshots = process.env.DOCS_SCREENSHOTS;
 if (screenshots) await mkdir(screenshots, { recursive: true });
 const server = await preview({ server: { host: '127.0.0.1', port: 46371 } });
@@ -40,7 +41,7 @@ async function checkLinks(page) {
       continue;
     }
     // The 404's skip link targets the error document at the requested URL.
-    const errorFragment = url.hash && url.pathname === missingPath && page.url() === local + missingPath;
+    const errorFragment = url.hash && missingPaths.includes(url.pathname) && page.url() === local + url.pathname;
     assert(errorFragment || destinations.has(url.pathname), `Unknown route: ${href}`);
     if (url.hash) {
       const found = await page.evaluate(async href => {
@@ -85,13 +86,13 @@ async function sweepPages(browser, width, theme) {
   const page = await context.newPage();
   page.on('pageerror', error => problems.push(error.message));
   page.on('response', r => {
-    if (r.status() === 404 && r.url() === local + missingPath && r.request().isNavigationRequest()) return;
+    if (r.status() === 404 && missingPaths.some(path => r.url() === local + path) && r.request().isNavigationRequest()) return;
     if (r.status() >= 400) problems.push(`${r.status()} ${r.url()}`);
   });
   await page.goto(local + base);
   await page.locator('starlight-theme-select select:visible').first().selectOption(theme);
-  for (const path of [missingPath, ...routes, ...chapters]) {
-    const missing = path === missingPath;
+  for (const path of [...missingPaths, ...routes, ...chapters]) {
+    const missing = missingPaths.includes(path);
     const response = await page.goto(local + path);
     assert.equal(response?.status(), missing ? 404 : 200, path);
     assert.equal(await page.locator('html').getAttribute('data-theme'), theme);
@@ -124,7 +125,7 @@ async function sweepPages(browser, width, theme) {
       await page.screenshot({ path: `${screenshots}/${name}${width}-${theme}.png`, fullPage: !chapters.includes(path) });
     }
   }
-  console.log(`${width} ${theme}: ${routes.length + chapters.length} routes + nested 404`);
+  console.log(`${width} ${theme}: ${routes.length + chapters.length} routes + ${missingPaths.length} wrong addresses`);
   if (width === 320) {
     await page.locator('.sl-menu-button').click();
     await page.locator('#starlight__sidebar').getByText('Test an economizer', { exact: true }).click();
@@ -160,10 +161,11 @@ async function journeys(browser) {
   await page.waitForURL(/\/start\/sequence\//);
   await page.reload();
   assert(await page.getByRole('heading', { level: 1 }).isVisible());
-  const missing = await page.goto(local + missingPath);
-  assert.equal(missing?.status(), 404);
-  await page.getByText('Return to the guide').click();
-  await page.waitForURL(local + base);
+  for (const path of missingPaths) {
+    assert.equal((await page.goto(local + path))?.status(), 404);
+    await page.getByText('Return to the guide').click();
+    await page.waitForURL(local + base);
+  }
   await checkFragmentControls(page);
   await page.goto(`${local}${base}?search=historical+replay+design`);
   await page.locator('dialog a[href*="/archive/"]').first().press('Enter');

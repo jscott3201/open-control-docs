@@ -10,8 +10,8 @@ const looks = /** @type {const} */ ([
   { name: 'dark', colorScheme: 'dark', contrast: 'no-preference', floor: 4.5 },
   { name: 'high contrast', colorScheme: 'light', contrast: 'more', floor: 7 },
 ]);
-// The start page, commands, a chapter with tables, a historical note, the Quickstart, an error.
-const pages = [base, `${base}start/install/`, `${book}architecture.html`, `${book}design/replay.html`,
+// The site's root, the start page, commands, a chapter with tables, a historical note, the Quickstart, an error.
+const pages = [site, base, `${base}start/install/`, `${book}architecture.html`, `${book}design/replay.html`,
   `${base}quickstart.html`, `${site}404.html`];
 const kinds = ['link', 'body text', 'muted text', 'selected page', 'note', 'code', 'button', 'banner', 'figure', 'search'];
 
@@ -211,7 +211,7 @@ async function contrast(page, look, local) {
       await page.locator('.paths a').first().hover();
       readings.push(...await page.evaluate(read, { scope: '.paths a:hover' }));
     }
-    if (path === base || path === `${base}start/install/`) readings.push(...await focusRings(page, path));
+    if ([site, base, `${base}start/install/`].includes(path)) readings.push(...await focusRings(page, path));
   }
   readings.push(...await barRings(page, local));
   await page.goto(`${local}${base}?search=hysteresis`);
