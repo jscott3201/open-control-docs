@@ -6,7 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { load } from 'cheerio';
 import { assets, chapters } from './src/chapters.mjs';
 import { origin, section, site } from './src/guide.mjs';
-import { engine, git, requireCleanCheckout, requirePinned } from './src/sources.mjs';
+import { git, toolEnvironment } from './src/processes.mjs';
+import { engine, requireCleanCheckout, requirePinned } from './src/sources.mjs';
 import legacy from './tests/book-v0.11.0.json' with { type: 'json' };
 import { verifyProbe } from './tests/literals.mjs';
 
@@ -27,7 +28,7 @@ import sys
 sys.path.insert(0, 'scripts/docs')
 from check_integrity import corpus_manifest, repository_root
 print(corpus_manifest(repository_root())[1])
-`], { cwd: engine.root, encoding: 'utf8' }).trim();
+`], { cwd: engine.root, env: toolEnvironment(), encoding: 'utf8' }).trim();
 }
 
 /** @returns {import('astro').AstroIntegration} */

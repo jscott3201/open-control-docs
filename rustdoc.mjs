@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { builder, requireProductionInputs } from './assemble.mjs';
 import { base, libraryPin, release, revision, section, upgradeFrom, version } from './src/guide.mjs';
 import { edition } from './src/identity.mjs';
+import { toolEnvironment } from './src/processes.mjs';
 import { engine } from './src/sources.mjs';
 
 // Reviewed normal workspace dependencies, not additional host entry points.
@@ -26,7 +27,7 @@ const manifest = 'build.json';
 const api = `${section}api`;
 /** @param {string} tool @param {...string} args */
 function run(tool, ...args) {
-  return execFileSync(tool, args, { cwd: engine.root, encoding: 'utf8' }).trim();
+  return execFileSync(tool, args, { cwd: engine.root, env: toolEnvironment(), encoding: 'utf8' }).trim();
 }
 
 /** @param {string} path */
@@ -179,7 +180,7 @@ export function buildRustdoc(out, env) {
     for (const args of selections) {
       execFileSync('cargo', ['doc', '--locked', '--lib', '--no-deps', ...args, '--target-dir', target], {
         cwd: engine.root, stdio: 'inherit',
-        env: { ...env, CARGO_ENCODED_RUSTDOCFLAGS: '-Dwarnings', RUSTDOCFLAGS: '-Dwarnings' },
+        env: { ...toolEnvironment(env), CARGO_ENCODED_RUSTDOCFLAGS: '-Dwarnings', RUSTDOCFLAGS: '-Dwarnings' },
       });
     }
     const doc = join(target, 'doc');

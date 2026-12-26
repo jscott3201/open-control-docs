@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import { draftFiles, drafts } from '../src/chapters.mjs';
 import { citedBy } from '../src/cited.mjs';
 import { checkManifest } from '../src/reference.mjs';
-import { engine, git } from '../src/sources.mjs';
+import { git } from '../src/processes.mjs';
+import { engine } from '../src/sources.mjs';
 
 const root = mkdtempSync(join(tmpdir(), 'site-inventory-'));
 try {

@@ -31,7 +31,7 @@ Then open <http://localhost:4321/open-control-docs/>.
 
 `npm run commands` follows the engine's guide: it clones the release, runs the commands of the pages and builds a small project against it. It takes about half a minute and needs a network.
 
-A build takes nothing but two commits, the engine's and this repository's. It stops if either checkout has a changed or a new file, so commit your work before you build. `dist/build.json` names both commits, the tools and a checksum of the pages and of the Rust reference. `npm run preview` refuses files that no longer match it.
+A build takes nothing but two commits, the engine's and this repository's. It stops if either checkout has a changed or a new file, so commit your work before you build. Only the `.gitignore` at the root can excuse a file; a list of your own cannot. `dist/build.json` names both commits, the tools and a checksum of the pages and of the Rust reference. `npm run preview` refuses files that no longer match it.
 
 `CHECK_EXTERNAL=1` also requests every link that leaves the site, and `DOCS_SCREENSHOTS=<folder>` saves pictures of the pages. Both belong in front of `npm test`.
 
@@ -65,6 +65,7 @@ git ls-remote https://github.com/jscott3201/open-control-engine 'refs/tags/v0.14
 | File | What it does |
 | -- | -- |
 | `fetch-sources.mjs`, `src/sources.mjs` | Fetch the pinned commit and check it. Only `src/sources.mjs` knows where it is. |
+| `src/processes.mjs` | Every call of Git, and the variables that the engine's Python and Cargo get. If a build on your machine needs one more, add its name there. |
 | `src/guide.mjs`, `src/identity.mjs` | Addresses, left column, version |
 | `src/reference.mjs` | The engine's chapters, read from its Markdown |
 | `assemble.mjs` | Gives each chapter its address, and copies the files that go with it |

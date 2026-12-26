@@ -1,17 +1,12 @@
 // The one place that knows where the sources of a project are. Everything that the site takes
 // from a project comes from a checkout of the commit that pins.json names for it.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
-import { relative, resolve } from 'node:path';
+import { lstatSync, readFileSync } from 'node:fs';
+import { dirname, join, relative, resolve } from 'node:path';
+import { git } from './processes.mjs';
 
 /** @typedef {{ repository: string, tag: string, commit: string }} Pin */
 /** @typedef {Pin & { name: string, root: string, local: string|undefined }} Source */
-
-/** @param {string} root @param {...string} args */
-export function git(root, ...args) {
-  return execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: 'pipe' }).trimEnd();
-}
 
 /** @param {string} name @param {Partial<Pin>|undefined} pin @returns {Pin} */
 export function checkPin(name, pin) {
@@ -34,10 +29,34 @@ function source(name) {
 export const engine = source('engine');
 export const sources = [engine];
 
+// The fetch and the build write into the checkout. Through a link they would change someone's clone.
+/** @param {string} root */
+export function requireOwnFolder(root) {
+  for (const path of [dirname(root), root, join(root, '.git')]) {
+    const found = lstatSync(path, { throwIfNoEntry: false });
+    assert(!found || found.isDirectory(), `${relative('.', path)} has to be a folder of its own, not a link or a file. Move it away and run: npm run sources`);
+  }
+}
+
+/** The commit that a name stands for, or nothing. @param {string} root @param {string} name */
+export function commitOf(root, name) {
+  try {
+    return git(root, 'rev-parse', '--verify', '--quiet', `${name}^{commit}`);
+  } catch {
+    return '';
+  }
+}
+
+// Only the .gitignore at the root can excuse a file, because every checkout has the same one. A
+// list of the developer's own, or a .gitignore further down, would hide a page that is built here
+// and missing everywhere else.
 /** @param {string} root @param {string} commit */
 export function requireCleanCheckout(root, commit) {
   const where = relative('.', root) || 'this repository';
-  const changes = git(root, 'status', '--porcelain=v1', '--untracked-files=all');
+  const changes = [
+    git(root, 'status', '--porcelain=v1', '--untracked-files=no'),
+    git(root, 'ls-files', '--others', '--exclude-from=.gitignore').replace(/^(?=.)/gm, '?? '),
+  ].filter(Boolean).join('\n');
   if (changes) throw Error(`A production build needs a clean checkout, and ${where} has changes:\n${changes}`);
   const head = git(root, 'rev-parse', 'HEAD');
   assert.equal(head, commit, `${where} is at ${head}, not at ${commit}`);
@@ -47,14 +66,14 @@ export function requireCleanCheckout(root, commit) {
 // commit that adds only documentation to the tag, and this is where it decides that.
 /** @param {string} root @param {Pick<Pin, 'tag'|'commit'>} pin */
 export function requireRelease(root, { tag, commit }) {
-  const format = '%(if)%(*objectname)%(then)%(*objectname)%(else)%(objectname)%(end)';
-  const released = git(root, 'for-each-ref', `--format=${format}`, `refs/tags/${tag}`);
+  const released = commitOf(root, `refs/tags/${tag}`);
   assert.equal(released, commit, `pins.json names commit ${commit}, but the tag ${tag} is ${released || 'missing'}`);
 }
 
 /** @param {Source} source */
 export function requirePinned({ name, root, local, ...pin }) {
   assert(!local, `DOCS_SOURCE_${name.toUpperCase()} is only for npm run dev. A production build takes the commit in pins.json.`);
+  requireOwnFolder(root);
   requireCleanCheckout(root, pin.commit);
   requireRelease(root, pin);
 }

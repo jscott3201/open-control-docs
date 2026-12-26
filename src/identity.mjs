@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { engine, git } from './sources.mjs';
+import { git } from './processes.mjs';
+import { engine } from './sources.mjs';
 
 const manifest = join(engine.root, 'Cargo.toml');
 assert(existsSync(manifest), `No sources of the engine. ${engine.local ? 'Check DOCS_SOURCE_ENGINE' : 'Run: npm run sources'}`);

@@ -1,25 +1,47 @@
 // Fetch each project at the commit that pins.json names: that commit alone, without its history.
 // A checkout that is already there is only checked, so a second run needs no network.
-import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync } from 'node:fs';
-import { join } from 'node:path';
-import { git, requirePinned, requireRelease, sources } from './src/sources.mjs';
+import { join, relative } from 'node:path';
+import { git, gitOutside } from './src/processes.mjs';
+import { commitOf, requireOwnFolder, requirePinned, requireRelease, sources } from './src/sources.mjs';
 
-/** @param {import('./src/sources.mjs').Source} source */
+/** @typedef {import('./src/sources.mjs').Source} Source */
+
+/** Why Git did not fetch the pin. @param {Source} source */
+function refusal({ root, repository, tag, commit }) {
+  const where = relative('.', root);
+  try {
+    const here = git(root, 'rev-parse', '--verify', '--quiet', `refs/tags/${tag}`);
+    const [there] = gitOutside(root, 'ls-remote', repository, `refs/tags/${tag}`).split('\t');
+    if (there && there !== here) {
+      return `The tag ${tag} was moved: it is ${here} in ${where} and ${there} in ${repository}. `
+        + `Git does not overwrite it. Find out why it moved before you delete ${where}.`;
+    }
+  } catch { /* No such tag here, or no answer from there. */ }
+  return `${repository} did not give the tag ${tag} and the commit ${commit} that pins.json names`;
+}
+
+/** @param {Source} source */
 export function fetchSource(source) {
   const { local, root, repository, tag, commit } = source;
   if (local) return requirePinned(source);
+  requireOwnFolder(root);
   if (!existsSync(join(root, '.git'))) {
     mkdirSync(root, { recursive: true });
-    git(root, 'init', '--quiet', '--initial-branch=unused');
+    gitOutside(root, 'init', '--quiet', '--template=', '--initial-branch=unused');
   }
-  const head = spawnSync('git', ['rev-parse', '--verify', '--quiet', 'HEAD'], { cwd: root, encoding: 'utf8' });
-  if (head.stdout.trim() !== commit) {
+  try {
+    git(root, 'rev-parse', '--git-dir');
+  } catch (cause) {
+    const where = relative('.', root);
+    throw Error(`${where}/.git is damaged. Delete ${where} and run: npm run sources`, { cause });
+  }
+  if (commitOf(root, 'HEAD') !== commit || !commitOf(root, `refs/tags/${tag}`)) {
     const release = `refs/tags/${tag}:refs/tags/${tag}`;
     try {
       git(root, 'fetch', '--quiet', '--depth=1', '--no-tags', repository, release, commit);
     } catch (cause) {
-      throw Error(`${repository} did not give the tag ${tag} and the commit ${commit} that pins.json names`, { cause });
+      throw Error(refusal(source), { cause });
     }
     requireRelease(root, source);
     // Git refuses this step if it would overwrite a changed file.

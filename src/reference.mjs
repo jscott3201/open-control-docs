@@ -6,6 +6,7 @@ import { load } from 'cheerio';
 import MarkdownIt from 'markdown-it';
 import { assets, chapters, drafts } from './chapters.mjs';
 import { base, quickstart, repository, revision } from './guide.mjs';
+import { toolEnvironment } from './processes.mjs';
 import { engine } from './sources.mjs';
 import { probe } from '../tests/literals.mjs';
 
@@ -52,7 +53,7 @@ example = stage.extract_quickstart(stage.repository_root())
 with tempfile.TemporaryDirectory() as directory:
     stage.write_generated_chapters(Path(directory), example)
     print(json.dumps([example, Path(directory, 'src/quickstart.md').read_text(encoding='utf-8')]))
-`], { cwd: engine.root, encoding: 'utf8' });
+`], { cwd: engine.root, env: toolEnvironment(), encoding: 'utf8' });
   /** @type {[string,string]} */
   const [example, chapter] = JSON.parse(result);
   assert.equal(example, read(quickstart).replace(/^(?:(?:\/\/!|#!\[).*?\n)+\n/, ''));
@@ -100,7 +101,7 @@ print(json.dumps({
     'links': [stage.repository_link(root, stage.PurePosixPath(file), href, sys.argv[1])
               for file, href in json.load(sys.stdin)]
 }))
-`, revision], { cwd: engine.root, input: JSON.stringify(links), encoding: 'utf8' });
+`, revision], { cwd: engine.root, env: toolEnvironment(), input: JSON.stringify(links), encoding: 'utf8' });
   /** @type {{files:string[],links:string[]}} */
   const data = JSON.parse(result);
   checkManifest(data.files);

@@ -9,12 +9,12 @@ import { load } from 'cheerio';
 import { chapters } from '../src/chapters.mjs';
 import { base, origin, release, revision, section } from '../src/guide.mjs';
 import { headingId, markdown } from '../src/reference.mjs';
+import { toolEnvironment } from '../src/processes.mjs';
 import { engine } from '../src/sources.mjs';
 
 const rendered = process.argv[2] === '--rendered';
 const directory = rendered ? 'target/docs-book' : 'target/website-parity';
-const options = { cwd: engine.root, stdio: /** @type {const} */ ('inherit'),
-  env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } };
+const options = { cwd: engine.root, stdio: /** @type {const} */ ('inherit'), env: toolEnvironment() };
 if (!rendered) {
   execFileSync('python3', ['scripts/docs/check_integrity.py', '--output', directory, '--revision', revision], options);
 }
