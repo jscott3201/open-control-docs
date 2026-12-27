@@ -37,7 +37,7 @@ try {
   // GitHub would read these in a log, so no message shows them as they are.
   const [first] = files;
   assert.throws(() => checkManifest([...files, 'docs/##[error]x\n::error::y.md']), { name: 'Error', message: `The engine's documentation and the lists here differ: docs/#\\u{23}[error]x\\u{a}::error::y.md` });
-  assert.throws(() => checkManifest([...files, first]), /lists here differ/);
+  assert.throws(() => checkManifest([...files, first]), { message: `The engine's documentation and the lists here differ: ${first}` });
   assert.throws(() => checkManifest([...files.slice(1), 'docs/other.md']), /differ: docs\/other\.md, /);
   assert.throws(() => landing('<p ##[add-mask]x>y</p>'), { name: 'Error', message: 'site/index.md: <p> cannot have the attribute #\\u{23}[add-mask]x' });
   assert.throws(() => landing('<a href="x\n::error::y">z</a>'), { name: 'Error', message: 'site/index.md: the link "x\\u{a}::error::y" leads to no chapter' });

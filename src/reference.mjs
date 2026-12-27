@@ -91,8 +91,10 @@ export function landing(text) {
 /** @param {string[]} paths */
 export function checkManifest(paths) {
   const registered = [...chapters.map(c => c.file), ...drafts, ...assets];
-  const wrong = [...paths.filter(path => !registered.includes(path)), ...registered.filter(path => !paths.includes(path))];
-  ensure(!wrong.length && registered.length === paths.length, `The engine's documentation and the lists here differ: ${wrong.join(', ')}`);
+  /** @param {string[]} list @param {string} path */
+  const count = (list, path) => list.filter(entry => entry === path).length;
+  const wrong = [...new Set([...paths, ...registered])].filter(path => count(paths, path) !== count(registered, path));
+  ensure(!wrong.length, `The engine's documentation and the lists here differ: ${wrong.join(', ')}`);
   ensure(new Set(chapters.map(c => c.path)).size === chapters.length, 'Two chapters have one address');
 }
 
