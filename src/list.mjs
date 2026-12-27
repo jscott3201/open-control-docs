@@ -3,7 +3,7 @@
 import { lstatSync } from 'node:fs';
 import { extname, join, normalize } from 'node:path/posix';
 import { checkDrawing } from './markup.mjs';
-import { stop, unseen } from './mistakes.mjs';
+import { ensure, stop, unseen } from './mistakes.mjs';
 import { findFile, limits, plainPath, readText } from './names.mjs';
 
 /** @typedef {import('./sources.mjs').Project} Project */
@@ -52,7 +52,7 @@ export function readList(project) {
   /** The files that the site writes. @type {Set<string>} */
   const outputs = new Set();
   /** @param {unknown} condition @param {string} at @param {string} message @returns {asserts condition} */
-  function require(condition, at, message) { if (!condition) stop([`${project.name}: ${listFile}: ${at}: ${message}`]); }
+  function require(condition, at, message) { ensure(condition, `${project.name}: ${listFile}: ${at}: ${message}`); }
 
   /** @param {unknown} value @param {string} at @param {string[]} needed @param {string[]} [possible] */
   const record = (value, at, needed, possible = []) => {
