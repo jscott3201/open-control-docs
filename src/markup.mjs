@@ -3,6 +3,7 @@
 // real parser reads the HTML as a browser does: a search for patterns misses capital letters,
 // encoded characters and broken tags.
 import { defaultTreeAdapter, html as standard, parseFragment, serialize } from 'parse5';
+import { codeOf, unseen } from './mistakes.mjs';
 
 export { serialize };
 /** @typedef {import('parse5').DefaultTreeAdapterTypes.ParentNode} Parent */
@@ -45,12 +46,13 @@ const shape = {
   transform: /^(?:(?:matrix|rotate|scale|skewX|skewY|translate)\([\d\s.,e+-]*\)[\s,]*)*$/,
 };
 
-/** For what the author wrote, as Markdown or as HTML. @type {Rules} */
-export const written = {
+/** For what an author wrote, as Markdown or as HTML. @type {Rules} */
+const written = {
   elements: new Map([...all(text, NS.HTML), ...all(drawing, NS.SVG)]),
-  attributes: new Map(Object.entries(/** @type {Record<string, Record<string, RegExp>>} */ ({
+  attributes: new Map(Object.entries(/** @type {Attributes} */ ({
     '*': {
-      id: /^[a-z0-9]+(?:-[a-z0-9]+)*$/i, class: RegExp(`^(?:${classes})(?: (?:${classes}))*$`),
+      // The second form is Markdown's own, for a footnote.
+      id: /^(?:[a-z0-9]+(?:-[a-z0-9]+)*|user-content-fn(?:ref)?-\S+)$/i, class: RegExp(`^(?:${classes})(?: (?:${classes}))*$`),
       title: anything, lang: /^[a-z-]+$/i, dir: /^(?:auto|ltr|rtl)$/, role: /^[a-z]+$/,
     },
     // src/pages.mjs checks where a link leads, because it knows the pages.
@@ -68,26 +70,44 @@ export const written = {
   }))),
 };
 
-/** For a page as it goes into the site. Starlight has added its marks to headings and code by then,
- * and Expressive Code its frames, buttons, style sheet and script. Whoever wrote one of the things
- * on this list, it does no harm. @param {string} site The address of the site. @returns {Rules} */
-export function finished(site) {
+/** @typedef {Record<string, Record<string, RegExp>>} Attributes The attributes of each element. */
+
+/** The parts that the site adds to a page. Each stands below an element with a class that no author can
+ * use, because the lists above do not have it. So these are for the site's own programs alone: a page
+ * that brings such a part itself is refused before they run.
+ * @param {string} site The address of the site. @returns {{ code: Rules, heading: Rules, anchor: Rules }} */
+function additions(site) {
   /** @param {string} type */
   const asset = type => RegExp(`^${site}_astro/ec\\.[\\w-]+\\.${type}$`);
-  const style = RegExp(`^(?:${align}|(?:--[\\w-]+:[\\w#.%-]+(?:;|$))+)$`);
-  const attributes = new Map(written.attributes);
-  for (const [name, more] of Object.entries(/** @type {Record<string, Record<string, RegExp>>} */ ({
-    '*': { class: anything, style, 'data-pagefind-ignore': present },
-    a: { href: RegExp(`^(?:#|https://|${site})`) },
-    button: each('data-code data-copied', anything),
-    code: { class: anything },
-    link: { rel: /^stylesheet$/, href: asset('css') },
-    pre: { 'data-language': anything },
-    script: { type: /^module$/, src: asset('js') },
-    td: { style }, th: { style },
-  }))) attributes.set(name, { ...attributes.get(name), ...more });
-  return { elements: new Map([...written.elements, ...all(['button', 'link', 'script'], NS.HTML)]), attributes };
+  /** @param {Attributes} attributes @returns {Rules} */
+  const html = attributes => ({ elements: new Map(all(Object.keys(attributes), NS.HTML)), attributes: new Map(Object.entries(attributes)) });
+  /** @param {string} names */
+  const only = names => RegExp(`^(?:${words(names).join('|')})(?: |$)`);
+  const colours = { style: /^(?:--[\w-]+:[\w#.%-]+(?:;|$))+$/ };
+  return {
+    // Expressive Code: the frame, the lines with their colours, the button that copies them.
+    code: html({
+      div: { class: only('expressive-code ec-line code copy gutter'), 'aria-live': /^polite$/ },
+      link: { rel: /^stylesheet$/, href: asset('css') },
+      script: { type: /^module$/, src: asset('js') },
+      figure: { class: only('frame') }, figcaption: { class: only('header') },
+      pre: { class: only('wrap'), 'data-language': anything, dir: /^ltr$/, tabindex: /^0$/, ...colours },
+      code: {}, mark: {},
+      span: { class: only('title sr-only indent'), ...colours },
+      button: { title: anything, 'data-code': anything, 'data-copied': anything },
+    }),
+    // Starlight: a box around each heading, and a link to it.
+    heading: html({ div: { class: /^sl-heading-wrapper level-h[1-6]$/ } }),
+    anchor: { elements: new Map([...all(['a', 'span'], NS.HTML), ...all(['svg svg', 'svg path'], NS.SVG)]), attributes: new Map(Object.entries(/** @type {Attributes} */ ({
+      a: { class: only('sl-anchor-link'), href: /^#/ },
+      span: { class: only('sl-anchor-icon sr-only'), 'aria-hidden': /^true$/, 'data-pagefind-ignore': present },
+      'svg svg': shape, 'svg path': shape,
+    }))) },
+  };
 }
+
+/** Text of a page can say anything there. */
+const described = /^aria-[a-z]+$/;
 
 /** Read HTML as a browser reads it in the middle of a page. @param {string} source @param {Report} [report] */
 export function parse(source, report) {
@@ -115,27 +135,72 @@ export function textOf(parent) {
     : defaultTreeAdapter.isElementNode(node) ? textOf(node) : '').join('');
 }
 
-/** Report everything that is not on the lists. @param {Parent} parent @param {Rules} rules @param {Report} report */
-export function inspect(parent, rules, report) {
-  for (const element of elements(parent)) {
-    const { tagName, namespaceURI, attrs } = element;
-    /** @param {string} message */
-    const refuse = message => report(element.sourceCodeLocation?.startOffset ?? 0, `<${tagName}> ${message}`);
-    const name = (namespaceURI === NS.SVG ? 'svg ' : '') + tagName;
-    if (rules.elements.get(name) !== namespaceURI) {
-      refuse('is not allowed');
-      continue;
+/** Report what the rules do not allow in one element. @param {Element} element @param {Rules} rules @param {(message: string) => void} report */
+function inspectElement({ tagName, namespaceURI, attrs, childNodes }, rules, report) {
+  /** @param {string} message */
+  const refuse = message => report(`<${tagName}> ${message}`);
+  const name = (namespaceURI === NS.SVG ? 'svg ' : '') + tagName;
+  if (rules.elements.get(name) !== namespaceURI) return refuse('is not allowed');
+  const known = { ...rules.attributes.get('*'), ...rules.attributes.get(name) };
+  for (const { prefix, name: local, value } of attrs) {
+    const full = prefix ? `${prefix}:${local}` : local;
+    const rule = Object.hasOwn(known, full) ? known[full] : rules.attributes.has('*') && described.test(full) ? anything : undefined;
+    if (!rule) refuse(`cannot have the attribute ${full}`);
+    else if (!rule.test(value)) refuse(`cannot have ${full}="${value}"`);
+  }
+  // Without its type it would be a field to type in.
+  if (tagName === 'input' && !attrs.some(attr => attr.name === 'type')) refuse('is only for a task list');
+  if (tagName === 'script' && childNodes.length) refuse('is not allowed');
+}
+
+/** Report everything in a page that an author cannot write. @param {Parent} parent @param {Report} report */
+export function inspect(parent, report) {
+  for (const node of parent.childNodes) {
+    const offset = node.sourceCodeLocation?.startOffset ?? 0;
+    const texts = defaultTreeAdapter.isTextNode(node) ? [node.value] : defaultTreeAdapter.isElementNode(node) ? node.attrs.map(({ value }) => value) : [];
+    for (const [character] of texts.join('').matchAll(unseen)) {
+      // In a code block, such a character would be copied and not be seen.
+      if (!'\n\t'.includes(character)) report(offset, `the character ${codeOf(character)} cannot be seen, and is not allowed`);
     }
-    const known = { ...rules.attributes.get('*'), ...rules.attributes.get(name) };
-    for (const { prefix, name: local, value } of attrs) {
-      const full = prefix ? `${prefix}:${local}` : local;
-      const rule = Object.hasOwn(known, full) ? known[full] : /^aria-[a-z]+$/.test(full) ? anything : undefined;
-      if (!rule) refuse(`cannot have the attribute ${full}`);
-      else if (!rule.test(value)) refuse(`cannot have ${full}="${value}"`);
+    if (!defaultTreeAdapter.isElementNode(node)) continue;
+    inspectElement(node, written, message => report(offset, message));
+    inspect(node, report);
+  }
+}
+
+/** Check a page as it goes into the site. What the site added is allowed where the site puts it, and
+ * the rest has to follow the rules for an author. @param {Parent} parent @param {string} site */
+export function inspectFinished(parent, site) {
+  const added = additions(site);
+  // The heading step makes the id of a heading from its text. src/pages.mjs refuses the reserved ones.
+  const heading = { elements: written.elements, attributes: new Map([...written.attributes,
+    ...words('h1 h2 h3 h4 h5 h6').map(name => /** @type {const} */ ([name, { id: /^\S+$/ }]))]) };
+  /** @param {string} message @returns {never} */
+  const refuse = message => { throw Error(`after the site's own additions, ${message}`); };
+  /** @param {Parent} node @param {Rules} [inherited] */
+  const walk = (node, inherited) => {
+    for (const element of node.childNodes) {
+      if (!defaultTreeAdapter.isElementNode(element)) continue;
+      const kind = attribute(element, 'class')?.value ?? '';
+      const part = inherited ?? (kind === 'expressive-code' ? added.code : kind === 'sl-anchor-link' ? added.anchor : undefined);
+      inspectElement(element, part ?? (kind.startsWith('sl-heading-wrapper ') ? added.heading : heading), refuse);
+      if (kind === 'expressive-code') inspectCopy(element, refuse);
+      walk(element, part);
     }
-    // Without its type it would be a field to type in.
-    if (tagName === 'input' && !attribute(element, 'type')) refuse('is only for a task list');
-    if (tagName === 'script' && element.childNodes.length) refuse('is not allowed');
+  };
+  walk(parent);
+}
+
+/** The button of a code block copies lines that the block shows, and no others. It leaves out the
+ * comments of a shell command. @param {Element} block @param {(message: string) => void} refuse */
+function inspectCopy(block, refuse) {
+  const all = [...elements(block)];
+  const shown = new Set(all.filter(element => attribute(element, 'class')?.value.split(' ').includes('ec-line')).map(line => textOf(line).trim()));
+  for (const element of all) {
+    // Expressive Code writes a line end in this attribute as U+007F.
+    for (const line of attribute(element, 'data-code')?.value.split('\u007f') ?? []) {
+      if (line.trim() && !shown.has(line.trim())) refuse(`the button of a code block copies "${line}", which the block does not show`);
+    }
   }
 }
 
@@ -157,5 +222,6 @@ export function checkDrawing(source) {
   const body = source.replace(/^<\?xml version="1\.0"(?: encoding="utf-8")?\s*\?>/i, '');
   if (/<(?:\?|!(?!--))/.test(body)) throw Error('only elements, text and comments are allowed');
   const tree = parse(body, refuse);
-  inspect(tree, { ...written, elements: new Map(all(drawing, NS.SVG)) }, refuse);
+  inspect(tree, refuse);
+  for (const { namespaceURI, tagName } of elements(tree)) if (namespaceURI !== NS.SVG) throw Error(`<${tagName}> is not allowed`);
 }

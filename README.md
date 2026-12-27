@@ -68,7 +68,8 @@ git ls-remote https://github.com/jscott3201/open-control-engine 'refs/tags/v0.14
 | `src/processes.mjs` | Every call of Git, and the variables that the engine's Python and Cargo get. If a build on your machine needs one more, add its name there. |
 | `src/guide.mjs`, `src/identity.mjs` | Addresses, left column, version |
 | `src/list.mjs`, `src/names.mjs`, `src/pages.mjs` | A project's own pages: its `docs/site.json`, the names in them, and their way into the site |
-| `src/markup.mjs` | What HTML a page can have. Everything that is not on its lists is refused. |
+| `src/check.mjs`, `src/markup.mjs` | The check of each page in the middle of Astro's rendering, and what HTML a page can have. Everything that is not on the lists is refused. |
+| `src/mistakes.mjs` | The one place that writes a message with text of a project |
 | `src/Content.astro` | The layouts that `docs/site.json` can name |
 | `src/reference.mjs` | The engine's chapters, read from its Markdown |
 | `assemble.mjs` | Gives each chapter its address, and copies the files that go with it |

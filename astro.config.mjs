@@ -12,6 +12,8 @@ export default defineConfig({
   site: origin,
   base: site,
   trailingSlash: 'always',
+  // Two pages at one address are a mistake. Astro would only warn and drop one.
+  prerenderConflictBehavior: 'error',
   // The checkouts hold thousands of files that no page watches.
   vite: { server: { watch: { ignored: ['**/sources/**'] } } },
   integrations: [engineeringFiles(),

@@ -63,7 +63,7 @@ Two things, both in its folder `docs/`: a list, `docs/site.json`, and the pages,
 | `label` of a group | Its name in the left column. One group can go without: the site puts the project's version there. |
 | `label` of a page | Its name in the left column. A page outside the groups has none and is not in that column. |
 | `file` | The Markdown file, from `docs/` |
-| `address` | Where the page stands in the project's section: small letters, digits and `-`, between slashes. `/` is the start of the section, and `/api/` belongs to the Rust reference. |
+| `address` | Where the page stands in the project's section: small letters, digits and `-`, between slashes. `/` is the start of the section, and `/api/` belongs to the Rust reference. The last part cannot be `index`, because `/a/index/` and `/a/` are the same page. |
 | `description` | One sentence for search engines and link previews |
 | `layout` | Only for a page that does not look like the others. There is one, `start`: the text stands beside a picture, without a left column. |
 | `chapters`, `archive` | The chapters and design notes from the engine's old book, in order. Each keeps the address that it had there, so its address is not in the list. The rules for pages below do not hold for them: they allow no HTML at all, and no names. |
@@ -72,11 +72,11 @@ Two things, both in its folder `docs/`: a list, `docs/site.json`, and the pages,
 
 `label` and `description` are text: no Markdown and no names. The title of a page is its first line.
 
-Every file in `docs/` stands in the list once. The build refuses a file that is missing in the folder or in the list, a file or an address that is there twice, a path that leads out of `docs/`, a link in place of a file, and any field that is not in this table.
+Every file in `docs/` stands in the list once. The build refuses a file that is missing in the folder or in the list, a file, an address or a field that is there twice, a path that leads out of `docs/`, a link in place of a file, and any field that is not in this table.
 
 ### A page
 
-A page starts with its title, `# Title`, and has no other heading of that size. Two ways of writing keep it readable on GitHub too:
+A page starts with its title, `# Title`, in its first line, and has no other heading of that size. It is plain Markdown as GitHub reads it. So front matter is refused, and so are the directives that Starlight adds, such as `:::note` and `:name[text]{a=b}`; an id such as `oce:canon1` stays text. Two ways of writing keep a page readable on GitHub too:
 
 * **A link to another page or chapter** is the relative path of its Markdown file, with a heading if needed: `[Test it](sequence.md#check-both)`. The site turns it into the address, and refuses a file that is not on the site and a heading that is not in the page. `npm test` checks the headings in chapters.
 * **A link that leaves the site** is a whole address with `https://`.
@@ -96,6 +96,10 @@ A project's name in front takes the value of that project: `{{library.tag}}`. It
 * **Code blocks stay as they are written**, because real examples have double braces too, a GitHub workflow for instance. The word `names` after the language, as in ` ```sh names `, turns the names on for one block.
 * **Elsewhere** a backslash writes the braces: `\{{version}}`.
 
+A code block can have three options after its language: `names`, a title as in `title="Cargo.toml"`, and lines to mark as in `{1,3-5}`, in their order. The program that draws the block has more, and some of them can keep it busy for ever, so they are refused.
+
+A page has at most 50,000 bytes, and the files that it includes have at most 100,000 characters together. Its tables have at most 5,000 cells, and no more than 50 elements stand in each other.
+
 ### HTML in a page
 
 A page can use HTML for what Markdown cannot say, such as a drawing or a key: `<kbd>S</kbd>`. The pages come from pull requests in other repositories, so the build trusts none of it. The lists in `src/markup.mjs` name the elements and attributes that a page can have, with their values, and everything else is refused:
@@ -104,9 +108,16 @@ A page can use HTML for what Markdown cannot say, such as a drawing or a key: `<
 * **Drawings:** `svg` with shapes and text. Its colours come from the site.
 * **Classes:** those that the site offers. `start` makes a button of a link, `paths` a row of cards, `label` a small heading; `wire`, `symbol` and `port` colour a drawing.
 
-So there are no scripts, no attributes that hold code, no frames, forms or styles, no `meta` and no `base`, and nothing that loads something. Images are refused too, until a page needs one. An address in a link starts with `https://` or leads to a page. An element that is opened has to be closed.
+So there are no scripts, no attributes that hold code, no frames, forms or styles, no `meta` and no `base`, and nothing that loads something. Images are refused too, until a page needs one. An address in a link starts with `https://` or leads to a page. An element that is opened has to be closed. Control characters and marks that turn the direction of the text are refused as well: in a command they would be copied with the rest, and nobody would see them.
 
-A parser that works like a browser's reads the rendered page, because a search in the source would miss capital letters, encoded characters and broken tags. It does so twice: before the site adds its own parts, when a mistake still has its line, and once more at the end, on the HTML that a reader gets.
+An `id` has letters, digits and `-`. A heading gets its own from its text, and can have any that the site does not use itself: `_top` and those that start with `starlight__` are refused.
+
+A parser that works like a browser's reads the rendered page, because a search in the source would miss capital letters, encoded characters and broken tags. It does so twice.
+
+1. **In the middle of Astro's own rendering**, in `src/check.mjs`. Astro reads the Markdown once. Before Starlight and Expressive Code add their parts, the check takes the result, reads it with the parser, checks it, and puts the checked tree in its place. So what is checked is what is written. A check that read the Markdown for itself, with other settings, could see code where the site shows HTML. If the check did not run, or Astro read something else than the page, the build stops.
+2. **At the end**, on the HTML that a reader gets. The rules for an author still hold everywhere, except in the parts that the site adds: a code block's frame with its copy button, and the link beside a heading. They stand in elements with a class that the first check refuses to an author, and each has a short list of its own. A copy button can copy only lines that its block shows.
+
+A page has no part in how its mistakes are shown. The marks that lead to a line have a new random key for each page, and `src/mistakes.mjs` writes every message on one line, without control characters. GitHub would read a line that starts with `::` as a command.
 
 ### The engine and the library
 

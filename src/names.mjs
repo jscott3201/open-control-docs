@@ -7,15 +7,12 @@ import { markdownToMdast } from 'satteri';
 /** @typedef {import('./sources.mjs').Project} Project */
 /** @typedef {import('satteri').MdastNode} Node */
 
-/** The features that Astro and Starlight turn on for a page. */
-export const features = { gfm: true, directive: true, smartPunctuation: true, frontmatter: false };
+/** What one page can ask of the build: bytes of its own, and of all the files that it includes. */
+export const limits = { page: 50_000, includes: 100_000 };
 
 // Any other name for the language would draw the code without colours.
 /** @type {Record<string, string>} */
 const languages = { json: 'json', jsonld: 'json', md: 'md', py: 'python', rs: 'rust', sh: 'sh', toml: 'toml', yaml: 'yaml', yml: 'yaml' };
-
-/** @param {string} text */
-export const outline = text => /** @type {import('mdast').Root} */ (markdownToMdast(text, { features }));
 
 /** Paths with only these need no escape in an address or in Markdown. */
 export const plainPath = /^[\w.+@/-]+$/;
@@ -33,15 +30,11 @@ export function findFile({ name, root, files }, path) {
   return join(root, target);
 }
 
-/** @param {string} file */
-export function readText(file) {
+/** @param {string} file @param {number} limit */
+export function readText(file, limit) {
+  const { size } = statSync(file);
+  if (size > limit) throw Error(`the file has ${size} bytes. At most ${limit} are possible`);
   return new TextDecoder('utf-8', { fatal: true }).decode(readFileSync(file)).replace(/\r\n?/g, '\n');
-}
-
-/** Every node of a page, from the top. @param {Node} node @returns {Generator<Node>} */
-export function* nodes(node) {
-  yield node;
-  if ('children' in node) for (const child of node.children) yield* nodes(child);
 }
 
 const escape = 'To write braces, put a backslash before them';
@@ -49,17 +42,21 @@ const escape = 'To write braces, put a backslash before them';
 /** Does a code block carry the word `names` after its language? @param {string|null|undefined} meta */
 const named = meta => /(?:^|\s)names(?:\s|$)/.test((meta ?? '').replace(/"[^"]*"|'[^']*'/g, '""'));
 
-/** @param {string} text @param {(line: number, message: string) => void} report */
+/** Find out where names count. A mistake here cannot let anything through: src/check.mjs reads the
+ * page when the names are replaced. @param {string} text @param {(line: number, message: string) => void} report */
 function structure(text, report) {
   /** Lines of code that stay as they are. @type {Set<number>} */
   const literal = new Set();
   /** Lines that are a paragraph of their own, outside of lists, quotes and HTML. @type {Set<number>} */
   const alone = new Set();
-  const root = outline(text);
+  const root = /** @type {import('mdast').Root} */ (markdownToMdast(text, { features: { directive: true, frontmatter: false } }));
   for (const { type, position } of root.children) {
     if (type === 'paragraph' && position?.start.line === position?.end.line) alone.add(position?.start.line ?? 0);
   }
-  for (const node of nodes(root)) {
+  /** @type {Node[]} */
+  const nodes = [root];
+  for (let node = nodes.pop(); node; node = nodes.pop()) {
+    if ('children' in node) nodes.push(...node.children);
     if (node.type !== 'code' || named(node.meta) || !node.position) continue;
     if (node.lang === 'names') report(node.position.start.line, 'names has to stand after the language of the code');
     for (let line = node.position.start.line; line <= node.position.end.line; line++) literal.add(line);
@@ -73,6 +70,7 @@ function structure(text, report) {
  * @param {(line: number, message: string) => void} report */
 export function replaceNames(source, own, projects, report) {
   const { literal, alone } = structure(source, report);
+  let left = limits.includes;
   /** @type {string[]} */
   const result = [];
   /** @type {number[]} */
@@ -91,7 +89,9 @@ export function replaceNames(source, own, projects, report) {
     const file = findFile(project, path);
     if (kind === 'file') return `${project.repository}/blob/${project.pinned}/${path}`;
     if (!whole) throw Error(`{{${inner}}} has to be a paragraph of its own, from the start of the line`);
-    const text = readText(file).replace(/\n+$/, '');
+    const text = readText(file, limits.includes).replace(/\n+$/, '');
+    left -= text.length;
+    if (left < 0) throw Error(`the page includes more than ${limits.includes} characters`);
     // No line of the file can end a fence that is longer than every one in it.
     const fence = '`'.repeat(Math.max(2, ...[...text.matchAll(/`+/g)].map(([run]) => run.length)) + 1);
     const title = project === own ? path : `${project.name}: ${path}`;
@@ -107,7 +107,8 @@ export function replaceNames(source, own, projects, report) {
         return replace(inner, alone.has(number) && found === line.trimEnd());
       } catch (error) {
         report(number, /** @type {Error} */ (error).message);
-        return '';
+        // As an address, it is no second mistake in a link.
+        return 'https://name.invalid';
       }
     });
     for (const part of text.split('\n')) {

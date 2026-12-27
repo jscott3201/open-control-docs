@@ -1,10 +1,10 @@
 // docs/site.json of a project: which files of its docs/ the site shows, in which order and where.
 // docs/how-the-site-is-built.md describes the format.
-import assert from 'node:assert/strict';
 import { lstatSync } from 'node:fs';
 import { extname, join, normalize } from 'node:path/posix';
 import { checkDrawing } from './markup.mjs';
-import { findFile, plainPath, readText } from './names.mjs';
+import { stop, unseen } from './mistakes.mjs';
+import { findFile, limits, plainPath, readText } from './names.mjs';
 
 /** @typedef {import('./sources.mjs').Project} Project */
 /** @typedef {{ file: string, address: string, description: string, layout?: 'start', label?: string }} Page */
@@ -25,6 +25,23 @@ export const chapterAddress = file => `/${file.replace(/(^|\/)README\.md$/, '$1i
 /** @param {unknown} value @returns {value is Record<string, unknown>} */
 const isRecord = value => typeof value === 'object' && value !== null && !Array.isArray(value);
 
+/** Read JSON, and refuse a key that is there twice: JSON.parse takes the last one without a word. @param {string} text @returns {unknown} */
+function parseList(text) {
+  const data = JSON.parse(text);
+  /** The keys of each object that is open. @type {Set<string>[]} */
+  const open = [];
+  for (const [token, string] of text.matchAll(/("(?:[^"\\]|\\.)*")(?:\s*:)?|[{}]/g)) {
+    if (token === '{') open.push(new Set());
+    else if (token === '}') open.pop();
+    else if (token !== string) {
+      const key = JSON.parse(string);
+      if (open.at(-1)?.has(key)) throw Error(`the field "${key}" is there twice`);
+      open.at(-1)?.add(key);
+    }
+  }
+  return data;
+}
+
 /** @param {Project} project @returns {List} */
 export function readList(project) {
   const missing = new Set([...project.files].filter(file => file.startsWith(folder) && file !== listFile));
@@ -35,7 +52,7 @@ export function readList(project) {
   /** The files that the site writes. @type {Set<string>} */
   const outputs = new Set();
   /** @param {unknown} condition @param {string} at @param {string} message @returns {asserts condition} */
-  const require = (condition, at, message) => assert(condition, `${project.name}: ${listFile}: ${at}: ${message}`);
+  function require(condition, at, message) { if (!condition) stop([`${project.name}: ${listFile}: ${at}: ${message}`]); }
 
   /** @param {unknown} value @param {string} at @param {string[]} needed @param {string[]} [possible] */
   const record = (value, at, needed, possible = []) => {
@@ -46,7 +63,7 @@ export function readList(project) {
   };
   /** @param {unknown} value @param {string} at */
   const words = (value, at) => {
-    require(typeof value === 'string' && /^\S(?:[^\n]*\S)?$/.test(value), at, 'has to be a line of text');
+    require(typeof value === 'string' && value && value === value.trim() && value.search(unseen) < 0, at, 'has to be a line of text');
     require(!value.includes('{{'), at, 'cannot use names');
     return value;
   };
@@ -79,6 +96,8 @@ export function readList(project) {
       ['file', 'address', 'description', ...inGroup ? ['label'] : []], ['layout']);
     require(typeof address === 'string' && /^\/(?:[a-z0-9]+(?:-[a-z0-9]+)*\/)*$/.test(address), `${at}.address`,
       'has to start and end with /, with small letters, digits and - between them');
+    // Astro writes /a/index/ to the same file as /a/.
+    require(!address.endsWith('/index/'), `${at}.address`, 'cannot end in /index/, which is the same page as the address without it');
     require(!address.startsWith('/api/'), `${at}.address`, '/api/ belongs to the Rust reference');
     require(layout === undefined || layouts.includes(/** @type {string} */ (layout)), `${at}.layout`, `has to be one of: ${layouts.join(', ')}`);
     return {
@@ -87,12 +106,15 @@ export function readList(project) {
     };
   };
 
-  let data;
-  try {
-    data = JSON.parse(readText(findFile(project, listFile)));
-  } catch (cause) {
-    throw Error(`${project.name}: ${listFile}: ${/** @type {Error} */ (cause).message}`, { cause });
-  }
+  /** @template T @param {string} file @param {() => T} read @returns {T} */
+  const reading = (file, read) => {
+    try {
+      return read();
+    } catch (error) {
+      return stop([`${project.name}: ${file}: ${/** @type {Error} */ (error).message}`]);
+    }
+  };
+  const data = reading(listFile, () => parseList(readText(findFile(project, listFile), limits.page)));
   const lists = record(data, 'the list', ['pages'], ['chapters', 'archive', 'files', 'unpublished']);
   /** @type {Page[]} */
   const pages = [];
@@ -115,13 +137,7 @@ export function readList(project) {
   const archive = rest('archive', ['.md'], chapterAddress);
   const files = rest('files', kinds, file => `/${file}`);
   const unpublished = rest('unpublished');
-  for (const file of files.filter(name => name.endsWith('.svg'))) {
-    try {
-      checkDrawing(readText(join(project.root, file)));
-    } catch (cause) {
-      throw Error(`${project.name}: ${file}: ${/** @type {Error} */ (cause).message}`, { cause });
-    }
-  }
+  for (const file of files.filter(name => name.endsWith('.svg'))) reading(file, () => checkDrawing(readText(join(project.root, file), limits.page)));
   require(!missing.size, 'the list', `these files are in ${folder} and not on the list: ${[...missing].join(', ')}`);
   return { pages, groups, chapters, archive, files, unpublished, addresses };
 }
