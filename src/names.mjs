@@ -8,8 +8,8 @@ import { markdownToMdast } from 'satteri';
 /** @typedef {import('satteri').MdastNode} Node */
 
 /** What one page can ask of the build: bytes of its own, characters of all the files that it includes,
- * and elements at the end. */
-export const limits = { page: 50_000, includes: 100_000, finished: 500_000 };
+ * elements at the end, and mistakes that are shown. */
+export const limits = { page: 50_000, includes: 100_000, finished: 500_000, mistakes: 100 };
 
 // Any other name for the language would draw the code without colours.
 /** @type {Record<string, string>} */

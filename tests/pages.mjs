@@ -45,7 +45,8 @@ function release(name, files) {
 const pages = [
   { file: 'guide/README.md', address: '/', layout: 'start', description: 'The start.' },
   { pages: [{ label: 'First', file: 'guide/first.md', address: '/start/first/', description: 'The first page.' }] },
-  { label: 'More', pages: [{ label: 'Second', file: 'guide/second.md', address: '/more/second/', description: 'The second page.' }, { label: 'Code', file: 'guide/code.md', address: '/more/code/', description: 'Code.' }] },
+  { label: 'More', pages: [{ label: 'Second', file: 'guide/second.md', address: '/more/second/', description: 'The second page.' }, { label: 'Code', file: 'guide/code.md', address: '/more/code/', description: 'Code.' },
+    { label: 'Forms', file: 'guide/forms.md', address: '/more/forms/', description: 'Forms.' }] },
 ];
 const listed = { pages, chapters: ['README.md', 'design.md'], archive: ['old/note.md'], files: ['picture.svg', 'data.json'], unpublished: ['draft.md'] };
 const picture = `<?xml version="1.0" encoding="UTF-8"?>
@@ -132,11 +133,16 @@ fn main() {
 
 ${['js\n// src/a.js\nlet a = 1;', 'toml {2}\n[a]\nb = "c" # d', 'json\n{ "a": [1, null] }', 'yaml\na: b', 'diff\n+ a\n- b\n c', 'python\ndef f(): return 1', 'txt\na  b', '\n<b>&amp;', 'ts\nlet a: B;', 'md\n# a\n\n~~~js\nlet a;\n~~~']
     .map(block => `\`\`\`${block}\n\`\`\`\n`).join('\n')}`;
+/** The form of a start page, and everything else that a page can have. @param {string} name */
+const whole = name => readFileSync(new URL(`pages/${name}.md`, import.meta.url), 'utf8');
+const [startPage, forms] = [whole('start'), whole('forms')];
+/** The same page as one of this repository. @param {string} text @param {string} [layout] */
+const ordinary = (text, layout = '') => text.replace(/^# (.*)\n/, `---\ntitle: $1\n${layout}---\n`).replaceAll('first.md', '/open-control-docs/sample/start/first/');
 const run = '//! ```\n//! {{version}} <script>alert(1)</script>\n//! ````\nfn main() {}\n';
 
 const source = release('sample', {
-  'docs/site.json': JSON.stringify(listed), 'docs/guide/README.md': '# Start\n\n<div class="paths"><a href="first.md">First</a></div>\n',
-  'docs/guide/first.md': accepted, 'docs/guide/second.md': '# Second&#10;page\n\n## A place\n\n[First](first.md)\n\n## The `oce_api` crate\n', 'docs/guide/code.md': `# Code\n\n${blocks}`,
+  'docs/site.json': JSON.stringify(listed), 'docs/guide/README.md': startPage,
+  'docs/guide/first.md': accepted, 'docs/guide/second.md': '# Second&#10;page\n\n## A place\n\n[First](first.md)\n\n## The `oce_api` crate\n', 'docs/guide/code.md': `# Code\n\n${blocks}`, 'docs/guide/forms.md': forms,
   'docs/README.md': '# Chapters\n', 'docs/design.md': '# Design\n', 'docs/old/note.md': '# Note\n', 'docs/picture.svg': picture,
   'docs/data.json': '{}\n', 'docs/draft.md': '# Draft\n',
   '.gitignore': 'secret.txt\n', 'src/run.rs': run, 'src/bytes.bin': new Uint8Array([0xff, 0xfe, 0]), 'src/delete.sh': 'echo a\u007frm b\n',
@@ -171,12 +177,16 @@ export const collections = { docs: defineCollection({ loader: projectPages(docsL
 `);
 write(join(siteRoot, 'src/content/docs/index.md'), '---\ntitle: Home\n---\n:::note\nHome\n:::\n');
 write(join(siteRoot, 'src/content/docs/code.md'), `---\ntitle: Code\n---\n${blocks}`);
+write(join(siteRoot, 'src/content/docs/forms.md'), ordinary(forms));
+write(join(siteRoot, 'src/content/docs/start.md'), ordinary(startPage, 'layout: start\ntemplate: splash\nhero: {}\n'));
 write(join(siteRoot, 'src/content/docs/sample/old.md'), '---\ntitle: Old\n---\nOld\n');
 /** @param {string} name */
 const component = name => fileURLToPath(new URL(`../src/${name}.astro`, import.meta.url));
-/** @param {import('../src/list.mjs').List} pageList @returns {import('astro').AstroInlineConfig} */
+let runs = 0;
+/** After an error, Astro still saves what it read, half a second later. So each run has a cache of its own.
+ * @param {import('../src/list.mjs').List} pageList @returns {import('astro').AstroInlineConfig} */
 const siteConfig = pageList => ({
-  root: siteRoot, configFile: false, logLevel: 'error', site: guide.origin, base: guide.site, trailingSlash: 'always',
+  root: siteRoot, cacheDir: `./cache-${++runs}/`, configFile: false, logLevel: 'error', site: guide.origin, base: guide.site, trailingSlash: 'always',
   prerenderConflictBehavior: config.prerenderConflictBehavior,
   integrations: [starlight({ title: 'Sample', pagefind: false, sidebar: sidebarOf(pageList, guide.section, 'Sample 1.2.3'), markdown: { processedDirs: [join(project.root, 'docs')] },
     expressiveCode: { defaultProps: { wrap: true, preserveIndent: false } }, components: { Hero: component('Welcome'), MarkdownContent: component('Content') } })],
@@ -285,8 +295,8 @@ try {
     ['no directive', 'a: b\n\noce:canon1 and 12:30\n\nsee \\:x[text]{a=b}', [':::note\nx\n:::', '> :::tip\n> x\n> :::', '::youtube[x]{id=1}', '::youtube', ':x[text](second.md)', ':x{a=b}', ':x{}', ':x[]',
       ':x{a="`"} <span class="header" style="--sl-nav-height:0">live</span> <button data-code="evil">b</button> ` `'], /begins a directive/],
     ['no parts of the site\'s own', '<p class="label">x</p>', ['<div class="expressive-code"><p>x</p></div>', '<div class="sl-heading-wrapper level-h2"></div>', '<a class="sl-anchor-link" href="#title">x</a>', '<p style="--sl-nav-height:0">x</p>', '<p data-code="x">x</p>'], /cannot have/],
-    ['no address that the site uses', '<p id="Any-1">x</p>\n\n## The `oce_api` crate\n\n## Build & test\n\n## Überblick\n\nx[^a_b]\n\n[^a_b]: y', ['<p id="_top">x</p>', '<p id="starlight__sidebar">x</p>', '<p id="a_b">x</p>', '## _top', '## starlight__sidebar', '<h2>starlight__x</h2>'], /cannot have (?:id=|the address #)/],
-    ['a heading with an address', '## 1', ['## !', '##', '<h2></h2>'], /needs a letter or a digit/],
+    ['no address that the site uses', '<p id="Any-1">x</p>\n\n## The `oce_api` crate\n\n## Build & test\n\n## Überblick\n\nx[^a_b]\n\n[^a_b]: y\n\n<h2>starlight__x</h2>', ['<p id="_top">x</p>', '<p id="starlight__sidebar">x</p>', '<p id="a_b">x</p>', '## _top', '## starlight__sidebar'], /cannot have (?:id=|the address #)/],
+    ['a heading with an address', '## 1\n\n<h2>!</h2>', ['## !', '##'], /needs a letter or a digit/],
     ['nothing that cannot be seen', 'a\tb', ['a\u007fb', '`a\u202eb`', '```sh\necho a\u007frm b\n```', '<p>a&#13;b</p>', '<p title="a&#8238;b">x</p>', '{{include: src/delete.sh}}', 'a\u0085b', 'a\u2028b'], /cannot be seen/],
     ['tables of some size', '| a | b |\n| - | - |\n| c |', [`${'|a'.repeat(2000)}|\n${'|-'.repeat(2000)}|\n${'|b\n'.repeat(9000)}`], /cells\. At most 5000/],
     ['not too deep', `${'> '.repeat(40)}x`, [`${'> '.repeat(60)}x`, `${'<b>'.repeat(60)}x${'</b>'.repeat(60)}`, '<div>'.repeat(9000), `${'>'.repeat(19000)}x`], /more than 50/],
@@ -298,8 +308,8 @@ try {
       '```sh ins={1}\nx\n```', '```sh title="x"{1}\nx\n```', '```sh title="a\\\\" title=" {1-900000000} "\nx\n```', '```sh title="a&#10;b"\nx\n```', '```sh showLineNumbers\nx\n```', '~~~sh wrap=false\nx\n~~~'], /cannot have the options/],
     ['text only', '<pre>a <b>b</b></pre>\n\n<p><code>a <b>b</b></code></p>', ['<pre><code>git clone <b>URL</b> --depth 1</code></pre>', '<pre><code class="language-sh">curl good<span class="sr-only">\nrm x</span></code></pre>'], /cannot stand in a code block/],
     ['nothing that is copied and not shown', 'a\u200db \u26a0\ufe0f a\u00adb', ['`a\u200bb`', '```sh\necho a\u3164b\n```', '```\na\u{e0041}b\n```', '<code>a&#x200b;b</code>', '<pre>a&shy;b</pre>', '<p><code><b>a\ufeffb</b></code></p>'], /^\d+: the character U\+(?:200B|3164|E0041|AD|00AD|FEFF) cannot be seen, and is not allowed in code/],
-    ['languages that are measured', '```console\n$ x\n```\n\n```turtle\na:b a c:d .\n```', ['```lit\nx\n```', '```rust,ignore\nx\n```', '```c++\nx\n```', '```__proto__\nx\n```', '<pre><code class="language-svelte">x</code></pre>', '`a` <code class="language-astro">x</code>'], /^\d+: a code block cannot have the language \S+\. There are bash, /],
-    ['colours up to a limit', `\`\`\`txt\n${'a\n'.repeat(6000)}\`\`\`\n\n\`\`\`\n${'a\n'.repeat(3000)}\`\`\`\n\n\`\`\`rust\n${'a\n'.repeat(2499)}\`\`\`\n\n\`\`\`sh\nb\n\`\`\``, [`\`\`\`rust\n${'a\n'.repeat(2500)}\`\`\`\n\n\`\`\`sh\nb\n\`\`\`\n\n\`\`\`sh\nb\n\`\`\``, `<pre><code class="language-sh">${'$('.repeat(2501)}</code></pre>`], /characters of code with colours\. At most 5000/],
+    ['languages that are measured', '```console\n$ x\n```\n\n```turtle\na:b a c:d .\n```\n\n<pre><code class="language-svelte">x</code></pre>', ['```lit\nx\n```', '```rust,ignore\nx\n```', '```c++\nx\n```', '```__proto__\nx\n```'], /^\d+: a code block cannot have the language \S+\. There are bash, /],
+    ['colours up to a limit', `\`\`\`txt\n${'a\n'.repeat(6000)}\`\`\`\n\n\`\`\`\n${'a\n'.repeat(3000)}\`\`\`\n\n\`\`\`rust\n${'a\n'.repeat(2499)}\`\`\`\n\n\`\`\`sh\nb\n\`\`\`\n\n<pre><code class="language-sh">${'$('.repeat(2501)}</code></pre>`, [`\`\`\`rust\n${'a\n'.repeat(2500)}\`\`\`\n\n\`\`\`sh\nb\n\`\`\`\n\n\`\`\`sh\nb\n\`\`\``], /characters of code with colours\. At most 5000/],
     ['marks only on its own lines, each once', '```sh {1} {3}\n1\n2\n3\n```', ['```sh {1-900000000}\nx\n```', '```sh {2}\nx\n```', '```sh {0}\nx\n```', '```sh {2-1}\n1\n2\n```', '```sh {1,1}\nx\n```', '```sh {1-2} {2}\n1\n2\n```'], /in order and in the block/],
   ], true);
 
@@ -338,6 +348,14 @@ try {
   // A browser opens each <b> again in every <p>, which would make millions of them.
   const reopened = `${Array.from({ length: 3000 }, (_, i) => `<b a${i}>`).join('')}${'<p>x'.repeat(2000)}`;
   checkPage(`# Title\n\n${reopened}\n`, ' there are more than 10000 elements');
+  // Each <p> opens the <b> again, with its title. All of these mistakes would fill the memory.
+  const [most, more] = [100, ' there are more mistakes than the 100 shown here'];
+  const unseenOnce = '3: the character U+202E cannot be seen, and is not allowed';
+  checkPage(`# Title\n\n${'\u202e'.repeat(most)}\n`, ...Array(most).fill(unseenOnce));
+  checkPage(`# Title\n\n<b title="${'\u202e'.repeat(8000)}">${'<p>x'.repeat(3000)}\n`, more, ...Array(most).fill(unseenOnce));
+  checkPage(`# Title\n\n${':x{} '.repeat(most + 1)}\n`, more, ...Array(most).fill(/^3: :x begins a directive/));
+  checkPage(`# Title\n\n${'{{nope}} '.repeat(most + 1)}\n`, more, ...Array(most).fill(/^3: unknown name/));
+  checkPage(`# Title\n\n<p class="${'x'.repeat(30_000)}">x</p>\n`, /^3: <p> cannot have class="x{200,300} … x{149}"$/);
   const table = `${'|a'.repeat(100)}|\n${'|-'.repeat(100)}|\n${'|b\n'.repeat(39)}\n`;
   checkPage(`# Title\n\n${table}${table}`, '45: with this table, the page has 8000 cells. At most 5000 are possible');
   // The last one is well: what stopped the pages before it does not count against it.
@@ -461,7 +479,7 @@ try {
     });
   };
   /** @param {string} message */
-  const onEach = message => ({ message: ['README', 'first', 'second', 'code'].reduce((text, name) => `${text}\nsample: docs/guide/${name}.md:${message}`, 'Pages that cannot go into the site:') });
+  const onEach = message => ({ message: ['README', 'first', 'second', 'code', 'forms'].reduce((text, name) => `${text}\nsample: docs/guide/${name}.md:${message}`, 'Pages that cannot go into the site:') });
   await assert.rejects(loadPages('satteri'), onEach(' Astro rendered the page without its check'));
   await assert.rejects(loadPages('satteri', text => [text, new URL('file:///other.md')]), onEach(' Astro rendered the page without its check'));
   await assert.rejects(loadPages('satteri', (_, fileURL) => ['# Another text', fileURL]), onEach('1: the page and what Astro reads of it are not the same'));
@@ -486,7 +504,8 @@ try {
     '#a-heading', '/open-control-docs/sample/more/second/', '/open-control-docs/sample/more/second/#a-place', '#a-heading', '/open-control-docs/sample/docs/design.html#any',
     blob, `https://github.com/owner/other/blob/${other.pinned}/README.md#read`, 'https://example.org/a?b=c#d', '#user-content-fn-1', '/open-control-docs/sample/more/second/', '#footnote-label', '#user-content-fnref-1']);
   const code = main.find('pre').map((_, pre) => $(pre).find('.ec-line').map((_, line) => $(line).text().replace(/\n$/, '')).get().join('\n')).get();
-  assert.deepEqual(code, [`echo '\${{ github.sha }}' {{version}} "<script>alert(1)</script>"`, 'git switch --detach refs/tags/v1.2.3 # {{tag}}', '{{indented}}', run.trimEnd(), fenced.trimEnd(), 'git clone URL']);
+  assert.deepEqual(code, [`echo '\${{ github.sha }}' {{version}} "<script>alert(1)</script>"`, 'git switch --detach refs/tags/v1.2.3 # {{tag}}', '{{indented}}', run.trimEnd(), fenced.trimEnd(), '']);
+  assert.equal(main.find('pre').last().text(), 'git clone URL');
   assert.deepEqual(main.find('figure .title').map((_, title) => $(title).text()).get().filter(Boolean), ['src/run.rs', 'other: README.md']);
   /** The blocks as a reader gets them, with frame, language, colours and button. @param {string} path */
   const drawn = path => {
@@ -505,10 +524,31 @@ try {
   assert.equal(main.find('details p code').text(), '<script>');
   assert.equal(main.find('figure > svg path').attr('d'), 'M0 0L9 9');
   assert.deepEqual(main.find('script').map((_, script) => $(script).attr('src')).get().filter(src => !/^\/open-control-docs\/_astro\/ec\./.test(src)), []);
-  assert.deepEqual($('nav.sidebar a[href*="/sample/"]').map((_, a) => `${$(a).closest('ul').closest('li').find('.group-label').text().trim()}: ${$(a).text().trim()}`).get(), ['Sample 1.2.3: First', 'More: Second', 'More: Code']);
+  assert.deepEqual($('nav.sidebar a[href*="/sample/"]').map((_, a) => `${$(a).closest('ul').closest('li').find('.group-label').text().trim()}: ${$(a).text().trim()}`).get(), ['Sample 1.2.3: First', 'More: Second', 'More: Code', 'More: Forms']);
   const start = built('');
-  assert.equal(start('.welcome.page h1#_top').text(), 'Start');
+  assert.equal(start('.welcome.page h1#_top').text(), 'Run a sequence.');
   assert.equal(start('h1').length, 1);
+  /** What a reader gets of a page, node by node. One difference is meant, so it is left out here: the
+   * comments of an author stay out of a page of a project. @param {string} path @param {string} part */
+  const nodesOf = (path, part) => {
+    const page = load(readFileSync(join(siteRoot, 'dist', path, 'index.html'), 'utf8').replace(/<!--.*?-->/gs, ''));
+    /** @type {string[]} */
+    const lines = [];
+    /** @param {import('cheerio').Cheerio<any>} nodes @param {string} indent */
+    const walk = (nodes, indent) => nodes.each((_, node) => {
+      if (node.type === 'text') lines.push(indent + JSON.stringify(node.data));
+      if (!('attribs' in node)) return;
+      lines.push(`${indent}<${node.name} ${JSON.stringify(Object.entries(node.attribs).sort())}>`);
+      walk(page(node).contents(), `${indent} `);
+    });
+    walk(page(`${part}, starlight-toc`), '');
+    return lines;
+  };
+  for (const [ofProject, own, part, size] of /** @type {const} */ ([['sample', 'start', '.welcome', 60], ['sample/more/forms', 'forms', '.sl-markdown-content', 300]])) {
+    const nodes = nodesOf(ofProject, part);
+    assert(nodes.length > size, `${own}: only ${nodes.length} nodes`);
+    assert.deepEqual(nodes, nodesOf(own, part), `${own}: a page of a project is not what the same page of this repository is`);
+  }
   assert.equal(start('.welcome.page .paths a').attr('href'), '/open-control-docs/sample/start/first/');
   assert.throws(() => built('old'), /ENOENT/);
   assert.equal(built('more/second')('h1').text(), 'Second page');

@@ -65,7 +65,7 @@ export function finishPage(rendered, site) {
   tree.childNodes = tree.childNodes.filter(node => !defaultTreeAdapter.isElementNode(node)
     || node.tagName !== 'h1' && attribute(node, 'class')?.value !== 'sl-heading-wrapper level-h1');
   // What counts is what a browser gets: the finished HTML, read again.
-  const html = serialize(tree).trim();
+  const html = serialize(tree).trimStart();
   const result = parse(html, undefined, limits.finished);
   inspectFinished(result, site);
   return { html, ids: new Set(['_top', ...[...elements(result)].flatMap(element => attribute(element, 'id')?.value ?? [])]) };
@@ -110,7 +110,10 @@ export function projectPages(own, guide) {
         let lineOf = [];
         const before = problems.length;
         /** @param {number} line @param {string} message */
-        const mistake = (line, message) => void problems.push({ file, line, message });
+        const mistake = (line, message) => {
+          if (problems.length - before >= limits.mistakes) throw Error(`there are more mistakes than the ${limits.mistakes} shown here`);
+          problems.push({ file, line, message });
+        };
         // Without a title in the first line, Astro would look for front matter.
         if (!/^# +\S/.test(source)) return mistake(1, 'a page has to start with its title: # Title');
         const names = replaceNames(source, guide.project, guide.projects, mistake);

@@ -3,7 +3,7 @@
 // browser would, and checks it. The checked tree goes back in place of the first one. So what is
 // checked is what is written: nothing of the page gets past, whatever its Markdown looks like.
 import { randomUUID } from 'node:crypto';
-import { defaultTreeAdapter } from 'parse5';
+import { defaultTreeAdapter, serializeOuter } from 'parse5';
 import { hastToHtml } from 'satteri';
 import { attribute, elements, inspect, inspectEnds, parse, textOf } from './markup.mjs';
 import { unseen } from './mistakes.mjs';
@@ -13,7 +13,8 @@ import { unseen } from './mistakes.mjs';
 /** @typedef {import('satteri').HastPluginDefinition} HtmlPlugin */
 /** @typedef {(line: number, message: string) => void} Report Takes a line of the Markdown. */
 /** @typedef {{ text: string, report: Report, mistakes: number, checked: boolean, titles: string[], headings: number[],
- *   link: (href: string, line: number) => string }} Page `link` gives the address for a link, or reports it. */
+ *   link: (href: string, line: number) => string }} Page `headings` are the lines of those that Astro
+ *   gives an address. `link` gives the address for a link, or reports it. */
 
 /** No element can stand in more others than this. */
 const deepest = 50;
@@ -25,7 +26,7 @@ const mostCells = 5000;
 const mostColoured = 5000;
 /** The languages of a code block. Before a new one, measure it: some contain others and are far slower. */
 const plain = ['plaintext', 'text', 'txt'];
-const languages = ['bash', 'console', 'diff', 'js', 'json', 'markdown', 'md', 'python', 'rust', 'sh', 'sparql', 'toml', 'ts', 'turtle', 'xml', 'yaml', ...plain];
+const languages = ['bash', 'console', 'diff', 'js', 'json', 'markdown', 'md', 'python', 'rust', 'sh', 'sparql', 'toml', 'ts', 'turtle', 'xml', 'yaml'];
 
 /** Find an element that stands in too many others. @template {object} T @param {T} root
  * @param {(node: T) => readonly T[]|undefined} childrenOf Nothing for text and comments. */
@@ -39,7 +40,7 @@ function tooDeep(root, childrenOf) {
   }
 }
 
-/** The options of a code block: the word names, a title, and lines to mark. The program that draws
+/** Check the options of a code block: the word names, a title, and lines to mark. The program that draws
  * the block knows more, and some of them can keep it busy for ever. It reads a backslash before a
  * quote as part of the title, so a title has none. No line is marked twice, which limits the work.
  * @param {string} meta @param {number} length The lines of the block. */
@@ -53,30 +54,43 @@ function checkOptions(meta, length) {
   }
 }
 
-/** The language of a code block, from the class that Markdown gives it. @param {import('./markup.mjs').Element} code */
-const languageOf = code => attribute(code, 'class')?.value.replace(/^language-/, '');
+/** What Markdown says of a code block, as in ```sh title="x". @typedef {{ lang: string, meta?: string }} Block */
+/** The place of an element that Markdown made, or of a piece of HTML. @typedef {{ line: number, made?: boolean, block?: Block }} Mark */
 
-/** Turn a checked tree into the processor's own kind. Its names of attributes are those of HTML.
- * @param {import('./markup.mjs').Parent} parent @param {(comment: string) => string|undefined} optionsOf @returns {Node[]} */
-function convert(parent, optionsOf) {
+/** @param {import('hast').Element} element @returns {Block|undefined} */
+const blockOf = ({ data }) => {
+  const { lang, meta } = /** @type {Partial<Block>} */ (data ?? {});
+  return lang ? { lang, meta } : undefined;
+};
+
+/** Turn a checked tree into the shape that the processor gives any page. What Markdown made is an
+ * element, and the site adds its parts to it: a link to a heading, a frame around code. What an author
+ * wrote as HTML stays as it is. It goes on as HTML, but written out again from the checked tree.
+ * @param {import('./markup.mjs').Parent} parent @param {(comment: string) => Mark|undefined} markOf
+ * @param {number[]} headings Takes the lines of the headings that Markdown made. @returns {Node[]} */
+function convert(parent, markOf, headings) {
   /** @type {Node[]} */
   const nodes = [];
-  /** @type {string|undefined} */
-  let meta;
+  /** @type {Mark|undefined} */
+  let mark;
   for (const node of parent.childNodes) {
-    const last = nodes.at(-1);
-    // Without the comment between them, two texts are one. In code, only the first would be shown.
-    if (defaultTreeAdapter.isTextNode(node) && last?.type === 'text') last.value += node.value;
-    else if (defaultTreeAdapter.isTextNode(node)) nodes.push({ type: 'text', value: node.value });
+    if (defaultTreeAdapter.isTextNode(node)) nodes.push({ type: 'text', value: node.value });
     // Comments end here, those of the author too.
-    else if (defaultTreeAdapter.isCommentNode(node)) meta = optionsOf(node.data);
+    else if (defaultTreeAdapter.isCommentNode(node)) mark = markOf(node.data);
     else if (defaultTreeAdapter.isElementNode(node)) {
-      const { class: names, ...properties } = Object.fromEntries(node.attrs.map(({ name, value }) => [name, value]));
-      nodes.push({ type: 'element', tagName: node.tagName, children: /** @type {import('hast').ElementContent[]} */ (convert(node, optionsOf)),
-        properties: { ...properties, ...names !== undefined && { className: names.split(' ') } },
-        // From here, Expressive Code takes the language and the options of a block.
-        ...node.tagName === 'code' && { data: { meta, lang: languageOf(node) } } });
-      meta = undefined;
+      if (mark?.made) {
+        if (/^h[1-6]$/.test(node.tagName)) headings.push(mark.line);
+        const { class: names, ...properties } = Object.fromEntries(node.attrs.map(({ name, value }) => [name, value]));
+        nodes.push({ type: 'element', tagName: node.tagName, children: /** @type {import('hast').ElementContent[]} */ (convert(node, markOf, headings)),
+          properties: { ...properties, ...names !== undefined && { className: names.split(' ') } },
+          ...mark.block && { data: mark.block } });
+      } else {
+        const alone = serializeOuter({ ...node, childNodes: [] });
+        const end = alone.endsWith(`</${node.tagName}>`) ? `</${node.tagName}>` : '';
+        nodes.push({ type: 'raw', value: alone.slice(0, alone.length - end.length) }, ...convert(node, markOf, headings), { type: 'raw', value: end });
+      }
+      // HTML in a list can end the list, and what it goes on with was not made by Markdown.
+      mark = undefined;
     }
   }
   return nodes;
@@ -100,6 +114,17 @@ export function pluginsFor(page) {
     context.removeNode(node);
   };
   let cells = 0;
+  let coloured = 0;
+  /** Check a code block that Markdown made. @param {Block} block @param {string} text @param {number} line */
+  const checkBlock = ({ lang, meta }, text, line) => {
+    const mistake = meta && checkOptions(meta, text.trimEnd().split('\n').length);
+    if (mistake) page.report(line, mistake);
+    if (plain.includes(lang)) return;
+    if (!languages.includes(lang)) page.report(line, `a code block cannot have the language ${lang}. There are ${[...languages, ...plain].join(', ')}`);
+    const before = coloured;
+    coloured += text.length;
+    if (coloured > mostColoured && before <= mostColoured) page.report(line, `with this block, the page has ${coloured} characters of code with colours. At most ${mostColoured} are possible. A block of txt has none`);
+  };
   /** @type {MarkdownPlugin} */
   const markdown = {
     name: 'project-page-markdown', options: { position: true },
@@ -119,7 +144,7 @@ export function pluginsFor(page) {
       if (context.source !== page.text) page.report(1, 'the page and what Astro reads of it are not the same');
       const children = check(root);
       page.checked = true;
-      context.replaceNode(root, { type: 'root', children: page.mistakes ? [] : /** @type {import('hast').RootContent[]} */ (children) });
+      context.replaceNode(root, { type: 'root', children: /** @type {import('hast').RootContent[]} */ (children) });
     },
   };
 
@@ -131,7 +156,7 @@ export function pluginsFor(page) {
     // A comment before each element and each piece of HTML says which line it comes from. No page
     // can write such a comment itself, because its key is new each time.
     const key = randomUUID();
-    /** @type {{ line: number, meta?: string }[]} */
+    /** @type {Mark[]} */
     const marks = [];
     /** @param {Node} node @returns {Node} */
     const marked = node => {
@@ -139,13 +164,9 @@ export function pluginsFor(page) {
       return /** @type {Node} */ ({ ...node, children: node.children.flatMap(child => {
         if (child.type !== 'element' && child.type !== /** @type {string} */ ('raw')) return [child];
         const line = child.position?.start.line ?? 1;
-        const meta = child.type === 'element' && child.tagName === 'code' ? /** @type {{ meta?: string }|undefined} */ (child.data)?.meta : undefined;
-        if (meta && child.type === 'element') {
-          const [code] = child.children;
-          const mistake = checkOptions(meta, code?.type === 'text' ? code.value.trimEnd().split('\n').length : 0);
-          if (mistake) page.report(line, mistake);
-        }
-        return [{ type: 'comment', value: `${key} ${marks.push({ line, meta }) - 1}` }, marked(child)];
+        const mark = child.type === 'element' ? { line, made: true, block: blockOf(child) } : { line };
+        if (child.type === 'element' && mark.block) checkBlock(mark.block, child.children.map(text => text.type === 'text' ? text.value : '').join(''), line);
+        return [{ type: 'comment', value: `${key} ${marks.push(mark) - 1}` }, marked(child)];
       }) });
     };
     const source = hastToHtml(marked({ type: 'root', children: /** @type {import('hast').Root} */ (root).children }));
@@ -169,26 +190,19 @@ export function pluginsFor(page) {
     if (buried) return report(buried.sourceCodeLocation?.startOffset ?? 0, `more than ${deepest} lists, quotes or elements stand in each other`), [];
     inspect(tree, report);
     inspectEnds(tree, source, report);
-    let coloured = 0;
     for (const element of elements(tree)) {
       const offset = element.sourceCodeLocation?.startOffset ?? 0;
       if (element.attrs.some(({ value }) => value.includes(key))) report(offset, `a tag of <${element.tagName}> does not end in its paragraph`);
-      if (/^h[1-6]$/.test(element.tagName)) page.headings.push(lineAt(offset));
       if (element.tagName === 'h1' && page.titles.push(textOf(element).replace(/\s+/g, ' ').trim()) > 1) report(offset, 'a page has only one title');
-      const language = element.tagName === 'code' && languageOf(element);
-      if (language && !languages.includes(language)) report(offset, `a code block cannot have the language ${language}. There are ${languages.join(', ')}`);
       if (element.tagName === 'code' && element.parentNode && 'tagName' in element.parentNode && element.parentNode.tagName === 'pre') {
         const [inner] = elements(element);
-        // Expressive Code would show only the text before it.
+        // It could hide text from a reader, who would copy it with the rest.
         if (inner) report(inner.sourceCodeLocation?.startOffset ?? offset, `<${inner.tagName}> cannot stand in a code block`);
-        const more = !language || plain.includes(language) ? 0 : textOf(element).length;
-        coloured += more;
-        if (coloured > mostColoured && coloured - more <= mostColoured) report(offset, `with this block, the page has ${coloured} characters of code with colours. At most ${mostColoured} are possible. A block of txt has none`);
       }
       const href = element.tagName === 'a' && attribute(element, 'href');
       if (href) href.value = page.link(href.value, lineAt(offset));
     }
-    return convert(tree, comment => comment.startsWith(key) ? marks[Number(comment.slice(key.length))].meta : undefined);
+    return page.mistakes ? [] : convert(tree, comment => comment.startsWith(key) ? marks[Number(comment.slice(key.length))] : undefined, page.headings);
   }
   return { markdown, html };
 }
