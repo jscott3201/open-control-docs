@@ -86,7 +86,7 @@ export function identity() {
   for (const tool of [rustdoc, rustc]) assert.equal(tool.split(' ')[1], pin);
   return {
     ...edition, builder, base, libraryPin, upgradeFrom,
-    pins: Object.fromEntries(sources.map(({ name, tag, commit }) => [name, { tag, commit }])),
+    pins: Object.fromEntries(sources.map(({ name, tag, commit, texts }) => [name, { tag, commit, ...texts && { texts } }])),
     astro: JSON.parse(readFileSync('node_modules/astro/package.json', 'utf8')).version,
     starlight: JSON.parse(readFileSync('node_modules/@astrojs/starlight/package.json', 'utf8')).version,
     rustdoc, rustc, cargo: run('cargo', '--version'), node: process.version,

@@ -45,6 +45,9 @@ function parseList(text) {
 /** @param {Project} project @returns {List} */
 export function readList(project) {
   const missing = new Set([...project.files].filter(file => file.startsWith(folder) && file !== listFile));
+  // Git reads such a file when it writes the others, and could write other texts than the commit has. On
+  // some machines it finds the file by any capitals.
+  for (const file of missing) ensure(!/\/\.gitattributes$/i.test(file), `${project.name}: ${file}: ${folder} cannot have a file of this name`);
   /** @type {Set<string>} */
   const taken = new Set();
   /** @type {Map<string, string>} */

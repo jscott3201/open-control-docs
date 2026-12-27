@@ -44,7 +44,8 @@ assert.throws(() => checkPointKey(pointKey.replace('../oce_model/struct.Connecto
 // Challenge metadata generation outside the CI wrapper. Comparing two
 // identities alone would miss an equally malformed duplicate marker in both.
 const build = JSON.parse(readFileSync('dist/build.json', 'utf8')).build;
-assert.deepEqual([build.tag, build.revision], [pins.engine.tag, pins.engine.commit], 'The manifest names another version than pins.json');
+const { tag, commit, texts = commit } = /** @type {import('../src/sources.mjs').Pin} */ (pins.engine);
+assert.deepEqual([build.tag, build.revision], [tag, process.env.DOCS_TRIAL_ENGINE || texts], 'The manifest names another version than pins.json');
 const color = process.env.CARGO_TERM_COLOR;
 try {
   process.env.CARGO_TERM_COLOR = 'always';

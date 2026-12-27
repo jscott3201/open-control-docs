@@ -40,7 +40,8 @@ function release(name, files) {
   const identity = ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'tag.gpgsign=false'];
   git(root, ...identity, 'commit', '--quiet', '--message', 'release');
   git(root, ...identity, 'tag', '--annotate', 'v1.2.3', '--message', 'release');
-  return { name, root, repository: `https://github.com/owner/${name}`, tag: 'v1.2.3', commit: git(root, 'rev-parse', 'HEAD'), local: undefined };
+  const commit = git(root, 'rev-parse', 'HEAD');
+  return { name, root, repository: `https://github.com/owner/${name}`, tag: 'v1.2.3', commit, checkout: commit, trial: false, local: undefined };
 }
 
 const pages = [
@@ -396,6 +397,8 @@ try {
     ['a character that an address would escape', data => { data.unpublished.push('a b.md'); }, /has a character other than/],
     ['a listed file that is missing', () => undefined, /docs\/guide\/second\.md is missing/, withoutFile('docs/guide/second.md')],
     ['a file that is not listed', data => { data.unpublished = []; }, /not on the list: docs\/draft\.md/],
+    ['a file that tells Git how to write the others', data => { data.unpublished.push('.gitattributes'); }, /^sample: docs\/\.gitattributes: docs\/ cannot have a file of this name$/, { ...project, files: new Set([...project.files, 'docs/.gitattributes']) }],
+    ['the same in a folder and in capitals', data => { data.unpublished.push('guide/.GitAttributes'); }, /^sample: docs\/guide\/\.GitAttributes: docs\/ cannot have/, { ...project, files: new Set([...project.files, 'docs/guide/.GitAttributes']) }],
     ['a link in place of a page', data => { data.pages[0].file = 'link.md'; data.unpublished.push('guide/README.md'); }, /has to be a file, not a link/, { ...project, files: new Set([...project.files, 'docs/link.md']) }],
     ['a page that is not Markdown', data => { data.pages[0].file = 'data.json'; }, /has to end in \.md/],
     ['a file of a kind that runs', data => { data.files.push('page.html'); }, /has to end in/, { ...project, files: new Set([...project.files, 'docs/page.html']) }],
@@ -423,6 +426,9 @@ try {
     assert.deepEqual([/** @type {Error} */ (error).message.search(unseen), /** @type {Error} */ (error).cause, /** @type {Error} */ (error).name], [-1, undefined, 'Error'], name);
     return true;
   });
+  writeFileSync(listPath, JSON.stringify({ ...listed, unpublished: [...listed.unpublished, 'x.gitattributes'] }));
+  write(join(project.root, 'docs/x.gitattributes'), '');
+  assert.doesNotThrow(() => readList({ ...project, files: new Set([...project.files, 'src/.gitattributes', 'docs/x.gitattributes']) }), 'Another name, and a file outside the folder');
   symlinkSync('guide/first.md', join(project.root, 'docs/link.md'));
   for (const extra of ['docs/page.html', 'docs/index.md']) write(join(project.root, extra), '');
   for (const [name, change, message, changed = project] of lists) {

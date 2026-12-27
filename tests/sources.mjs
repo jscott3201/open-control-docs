@@ -1,6 +1,7 @@
 // What the build takes from a project is the pinned commit, or nothing, and Git writes nowhere but
 // in the checkout. Small repositories in a temporary folder stand in for all the others.
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -48,8 +49,8 @@ function write(path, content) {
   writeFileSync(path, content);
 }
 
-// A pin can be a later commit than the release, if that changes only texts. Each commit here has the
-// files of its first parent with a few changes, and goes through the same steps as in a build.
+// The texts of a release can come from a later commit, if that changes nothing else. Each commit here has
+// the files of its first parent with a few changes, and goes through the same steps as in a build.
 function checkLaterTexts() {
   const root = repository('texts');
   git(root, 'config', 'uploadpack.allowAnySHA1InWant', 'true');
@@ -68,7 +69,7 @@ function checkLaterTexts() {
   /** @param {string} content @returns {[string, string]} */
   const plain = content => ['100644', content];
   const older = after([git(root, 'rev-parse', 'HEAD')], {
-    'docs/page.md': plain('page'), 'docs/run.sh': ['100755', 'run'], 'docs/link.md': ['120000', 'page.md'], 'src/lib.rs': plain('lib'),
+    'docs/site.json': plain('{}'), 'docs/page.md': plain('page'), 'docs/run.sh': ['100755', 'run'], 'docs/link.md': ['120000', 'page.md'], 'src/lib.rs': plain('lib'),
   });
   const released = after([older], { 'src/lib.rs': plain('released') });
   identified(root, 'tag', '--annotate', 'v1.2.3', '--message', 'release', released);
@@ -76,15 +77,19 @@ function checkLaterTexts() {
   const developed = after([released], { 'docs/page.md': plain('new'), 'src/lib.rs': plain('new') });
   const undone = after([after([released], { 'src/lib.rs': plain('x') })], { 'src/lib.rs': plain('released'), 'docs/new.md': plain('new') });
 
+  /** Name the commit that has the corrections of the release. @param {string} commit */
+  const branch = commit => git(root, 'update-ref', 'refs/heads/site/v1.2.3', commit);
   let checkouts = 0;
-  /** @param {string} commit */
-  const fetched = commit => {
-    const source = { name: 'engine', repository: pathToFileURL(root).href, tag: 'v1.2.3', commit, root: join(scratch, `texts-${++checkouts}/engine`), local: undefined };
+  /** @param {string} checkout @param {boolean} [trial] */
+  const sourceOf = (checkout, trial = false) => ({ name: 'engine', repository: pathToFileURL(root).href, tag: 'v1.2.3', commit: released, checkout, trial,
+    root: join(scratch, `texts-${++checkouts}/engine`), local: undefined });
+  /** @param {ReturnType<typeof sourceOf>} source */
+  const fetched = source => {
     fetchSource(source);
-    assert.equal(git(source.root, 'rev-parse', 'HEAD'), commit);
+    assert.equal(git(source.root, 'rev-parse', 'HEAD'), source.checkout);
     // A second run needs no fetch, and a reader still checks out the release.
     fetchSource({ ...source, repository: 'https://name.invalid' });
-    assert.deepEqual([projectOf(source).commit, projectOf(source).pinned], [released, commit]);
+    assert.deepEqual([projectOf(source).commit, projectOf(source).pinned], [released, source.checkout]);
   };
   const accepted = {
     'the release itself': released,
@@ -94,13 +99,16 @@ function checkLaterTexts() {
     'a merge of two corrections': after([corrected, after([released], { 'docs/new.md': plain('new') })], { 'docs/new.md': plain('new') }),
     'a change of code that was taken back': undone,
   };
-  for (const [name, commit] of Object.entries(accepted)) assert.doesNotThrow(() => fetched(commit), name);
+  for (const [name, commit] of Object.entries(accepted)) {
+    branch(commit);
+    assert.doesNotThrow(() => fetched(sourceOf(commit)), name);
+  }
 
   /** @type {[string, string, RegExp][]} */
   const refused = [
-    ['an older commit', older, /gave no history from the tag v1\.2\.3 to the commit [0-9a-f]{40} .* later commit\?$/],
-    ['a commit beside the release, with its files', after([older], { 'src/lib.rs': plain('released') }), /is no later commit of the tag v1\.2\.3$/],
-    ['a correction that starts before the release', after([older], { 'src/lib.rs': plain('released'), 'docs/page.md': plain('x') }), /is no later commit of the tag v1\.2\.3$/],
+    ['an older commit', older, /gave no history from the tag v1\.2\.3 to the commit [0-9a-f]{40}\. That has to be a later one, on the branch site\/v1\.2\.3$/],
+    ['a commit beside the release, with its files', after([older], { 'src/lib.rs': plain('released') }), /does not come after the release v1\.2\.3$/],
+    ['a correction that starts before the release', after([older], { 'src/lib.rs': plain('released'), 'docs/page.md': plain('x') }), /does not come after the release v1\.2\.3$/],
     ['a changed file outside the folder', after([corrected], { 'src/lib.rs': plain('x') }), /\nsrc\/lib\.rs is not in docs\/$/],
     ['a merge that brings in something else', after([corrected, developed], { 'src/lib.rs': plain('new') }), /\nsrc\/lib\.rs is not in docs\/$/],
     ['a merge into the work after the release', after([developed, corrected], {}), /\nsrc\/lib\.rs is not in docs\/$/],
@@ -113,14 +121,38 @@ function checkLaterTexts() {
     ['a text in place of a link', after([released], { 'docs/link.md': plain('x') }), /\ndocs\/link\.md was a link in the release$/],
     ['a link that leads elsewhere', after([released], { 'docs/link.md': ['120000', '../src/lib.rs'] }), /\ndocs\/link\.md is a link, not a plain file$/],
     ['another repository in the folder', after([released], { 'docs/other': ['160000', ''] }), /\ndocs\/other is another repository, not a plain file$/],
-    ['another repository in place of the folder', after([released], { 'docs/page.md': undefined, 'docs/run.sh': undefined, 'docs/link.md': undefined, docs: ['160000', ''] }), /\ndocs is not in docs\/$/],
+    ['another repository in place of the folder', after([released], { 'docs/page.md': undefined, 'docs/run.sh': undefined, 'docs/link.md': undefined, 'docs/site.json': undefined, docs: ['160000', ''] }), /\ndocs is not in docs\/$/],
     ['a name that a log would read', after([released], { '::error::x\n##[error]y': plain('x') }), /:\n::error::x\\u\{a\}#\\u\{23\}\[error\]y is not in docs\/$/],
+    ['a drawing without the list that has it checked', after([released], { 'docs/site.json': undefined, 'docs/drawing.svg': plain('<svg><script/></svg>') }), /has no docs\/site\.json, which a corrected text needs$/],
     ['many files', after([released], Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`x${i}`, plain('x')]))), /(?:\nx\d+ is not in docs\/){20}\nand 10 more$/],
   ];
-  for (const [name, commit, message] of refused) assert.throws(() => fetched(commit), message, name);
+  for (const [name, commit, message] of refused) {
+    branch(commit);
+    assert.throws(() => fetched(sourceOf(commit)), message, name);
+    assert.throws(() => fetched(sourceOf(commit, true)), Error, `As a trial: ${name}`);
+  }
   // The merge above is refused for its files alone. With those of the corrections, it is accepted.
-  assert.doesNotThrow(() => fetched(after([corrected, developed], {})));
+  const merged = after([corrected, developed], {});
+  branch(merged);
+  assert.doesNotThrow(() => fetched(sourceOf(merged)));
+
+  // Only the branch for corrections keeps a commit.
+  assert.doesNotThrow(() => fetched(sourceOf(corrected)), 'The branch has moved on');
+  const unmerged = after([corrected], { 'docs/page.md': plain('unmerged') });
+  git(root, 'update-ref', 'refs/heads/a-pull-request', unmerged);
+  const notMerged = /is not on the branch site\/v1\.2\.3\. Merge the correction there first, and name the commit that it has then$/;
+  assert.throws(() => fetched(sourceOf(unmerged)), notMerged);
+  branch(released);
+  assert.throws(() => fetched(sourceOf(unmerged)), notMerged);
+  git(root, 'update-ref', '-d', 'refs/heads/site/v1.2.3');
+  assert.throws(() => fetched(sourceOf(unmerged)), /That has to be a later one, on the branch site\/v1\.2\.3$/);
+  const tried = sourceOf(unmerged, true);
+  fetched(tried);
+  assert.throws(() => requirePinned({ ...tried, trial: false }), notMerged);
+  branch(unmerged);
+  fetched({ ...tried, trial: false });
   console.log(`A later commit, accepted: ${Object.keys(accepted).join('; ')}\nA later commit, refused: ${refused.map(([name]) => name).join('; ')}`);
+  console.log('A corrected text on the branch of the release accepted, also behind its end; on another branch refused, except in a trial');
 }
 
 try {
@@ -139,7 +171,7 @@ try {
   const later = commit(upstream, 'later');
   identified(upstream, 'tag', '--annotate', 'v1.2.4', '--message', 'next release');
 
-  const source = { name: 'engine', repository: pathToFileURL(upstream).href, tag: 'v1.2.3', commit: released,
+  const source = { name: 'engine', repository: pathToFileURL(upstream).href, tag: 'v1.2.3', commit: released, checkout: released, trial: false,
     root: join(scratch, 'sources/engine'), local: undefined };
   const { root } = source;
   const text = join(root, 'text.md');
@@ -148,13 +180,16 @@ try {
   assert.equal(head(), released);
   assert.equal(git(root, 'rev-list', '--count', '--all'), '1', 'Only the pinned commit is fetched');
 
-  assert.throws(() => fetchSource({ ...source, commit: later }), /\ntext\.md is not in docs\/$/);
-  assert.throws(() => fetchSource({ ...source, name: 'other', commit: later }), /of other, but the tag v1\.2\.3 is [0-9a-f]{40}$/);
-  assert.throws(() => fetchSource({ ...source, commit: '0'.repeat(40) }), /did not give the tag v1\.2\.3 and the commit 0{40}/);
+  /** A pin that names another commit for the tag. @param {string} commit */
+  const at = commit => ({ commit, checkout: commit });
+  assert.throws(() => fetchSource({ ...source, ...at(later) }), /names commit [0-9a-f]{40} for the tag v1\.2\.3 of engine, but the tag is [0-9a-f]{40}$/);
+  assert.throws(() => fetchSource({ ...source, checkout: later, trial: true }), /\ntext\.md is not in docs\/$/);
+  assert.throws(() => fetchSource({ ...source, name: 'other', checkout: later, trial: true }), /the texts of other cannot be corrected without a new release$/);
+  assert.throws(() => fetchSource({ ...source, ...at('0'.repeat(40)) }), /did not give the tag v1\.2\.3 and the commit 0{40}/);
   assert.throws(() => fetchSource({ ...source, tag: 'v9.9.9' }), /did not give the tag v9\.9\.9/);
-  assert.throws(() => requirePinned({ ...source, tag: 'v9.9.9' }), /tag v9\.9\.9 is missing/);
+  assert.throws(() => requirePinned({ ...source, tag: 'v9.9.9' }), /for the tag v9\.9\.9 of engine, but the tag is missing/);
   assert.equal(head(), released, 'A refused pin leaves the checkout alone');
-  assert.throws(() => requirePinned({ ...source, commit: later }), /is at .* not at/);
+  assert.throws(() => requirePinned({ ...source, ...at(later) }), /is at .* not at/);
   assert.throws(() => requirePinned({ ...source, local: root }), /DOCS_SOURCE_ENGINE is only for npm run dev/);
   assert.throws(() => fetchSource({ ...source, local: root }), /DOCS_SOURCE_ENGINE is only for npm run dev/);
   // A pin without a section here is fetched like the others, and gives the names of a page.
@@ -179,14 +214,14 @@ try {
   rmSync(join(root, 'new.md'));
   assert.throws(() => requireCleanCheckout(root, later), /is at .* not at/);
   git(root, 'update-ref', '-d', 'refs/tags/v1.2.3');
-  assert.throws(() => requirePinned(source), /tag v1\.2\.3 is missing/);
+  assert.throws(() => requirePinned(source), /for the tag v1\.2\.3 of engine, but the tag is missing/);
   assert.throws(check, /did not give the tag v1\.2\.3/);
   renameSync(`${upstream}-away`, upstream);
   check();
   console.log('Checkout: clean accepted, a missing tag fetched; an edited, a staged and an untracked file and another commit refused');
 
   // A new pin moves the checkout, but never over someone's edit.
-  const next = { ...source, tag: 'v1.2.4', commit: later };
+  const next = { ...source, tag: 'v1.2.4', ...at(later) };
   writeFileSync(text, 'edited');
   assert.throws(() => fetchSource(next), /text\.md/);
   git(root, 'restore', 'text.md');
@@ -203,7 +238,7 @@ try {
 
   const moved = commit(upstream, 'moved');
   identified(upstream, 'tag', '--force', '--annotate', 'v1.2.4', '--message', 'moved');
-  assert.throws(() => fetchSource({ ...next, commit: moved }), /The tag v1\.2\.4 was moved: it is [0-9a-f]{40} in .* and [0-9a-f]{40} in file:/);
+  assert.throws(() => fetchSource({ ...next, ...at(moved) }), /The tag v1\.2\.4 was moved: it is [0-9a-f]{40} in .* and [0-9a-f]{40} in file:/);
   assert.equal(head(), later);
   console.log('A replaced commit and a tag that was moved are refused');
 
@@ -265,12 +300,25 @@ try {
 
   const pin = { repository: 'https://github.com/owner/project', tag: 'v1.2.3', commit: released };
   assert.deepEqual(checkPin('engine', pin), pin);
+  assert.deepEqual(checkPin('engine', { ...pin, texts: later }), { ...pin, texts: later });
   assert.throws(() => checkPin('engine', undefined), /engine needs the address/);
   for (const name of ['Engine', 'an-engine', '../engine', '', '1engine']) assert.throws(() => checkPin(name, pin), /only small letters and digits/);
   for (const patch of [{ repository: upstream }, { repository: 'https://example.org/owner/project' }, { tag: 'main' },
-    { tag: '--upload-pack=x' }, { tag: '1.2.3' }, { commit: released.slice(0, 8) }, { commit: 'main' }, { commit: '' }]) {
+    { tag: '--upload-pack=x' }, { tag: '1.2.3' }, { commit: released.slice(0, 8) }, { commit: 'main' }, { commit: '' }, { texts: 'site/v1.2.3' }, { texts: '' }]) {
     assert.throws(() => checkPin('engine', { ...pin, ...patch }), /pins\.json: engine needs/);
   }
+  assert.throws(() => checkPin('other', { ...pin, texts: later }), /pins\.json: the texts of other cannot be corrected without a new release$/);
+  assert.throws(() => checkPin('engine', { ...pin, ...{ trial: later } }), /engine has an unknown field trial$/);
+
+  /** What the build takes, with these variables. @param {Record<string, string>} variables */
+  const taken = variables => execFileSync(process.execPath, ['--input-type=module', '--eval', "const { engine } = await import('./src/sources.mjs'); console.log(engine.checkout, engine.trial)"],
+    { env: { ...toolEnvironment(), CI: '', ...variables }, encoding: 'utf8', stdio: 'pipe' }).trim();
+  assert.equal(taken({ DOCS_TRIAL_ENGINE: later }), `${later} true`);
+  assert.match(taken({ CI: 'true' }), /^[0-9a-f]{40} false$/);
+  for (const variables of /** @type {Record<string, string>[]} */ ([{ DOCS_TRIAL_ENGINE: later, CI: 'true' }, { DOCS_TRIAL_ENGINE: 'main' }])) {
+    assert.throws(() => taken(variables), /DOCS_TRIAL_ENGINE takes a full commit, for a trial on one's own machine and never in CI/);
+  }
+  console.log('A trial takes a full commit, and none in CI');
   console.log('Pin syntax: another host, a branch, a short commit, missing values and names that are no folder refused');
 } finally {
   rmSync(scratch, { recursive: true, force: true });
