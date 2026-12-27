@@ -50,7 +50,7 @@ A correction to the texts of a released version is a pull request into that bran
   DOCS_TRIAL_ENGINE=<full commit> npm run build
   ```
 
-  The first lines of the output say `TRIAL` and name the commit. Every check but the one for the branch holds in a trial too. `npm test` and `npm run preview` need the same variable in front, or they refuse the site that was built. CI refuses the variable. `dist/build.json` has the entry `"trial": true`, so nobody takes a copy of that site for the real one.
+  The first lines of the output say `TRIAL` and name the commit. Every check but the one for the branch holds in a trial too. `npm test` and `npm run preview` need the same variable in front, or they refuse the site that was built. CI refuses the variable. `dist/build.json` has the entry `"trial": true`, which tells a copy of that site from the real one. The pages themselves do not say that they are from a trial.
 
 This command lists each file of the texts that differs from the release, with its page:
 
@@ -61,7 +61,7 @@ npm run differences
 It is the basis for reading them: no text may describe something that the release does not have, and no check of files can see that. It fetches the branch `development` for the second half of the question, what the next release would lose:
 
 * **A line that starts with `+`** was corrected, and the same file in `development` does not have it.
-* **A line that starts with `-`** was taken out, and `development` still has it.
+* **A line that starts with `-`** was taken out, and `development` still has it. A file that the release does not have is compared with its first version after the release.
 
 Such a line is a question and no mistake. `development` may have changed the sentence once more, or it does not need the correction, and then the pull request says why. So the command lists it each time and never fails because of it. It compares line by line: a paragraph with other line breaks shows up, and a line that the file has in another place counts as there. With `DOCS_TRIAL_ENGINE=<full commit>` in front, it lists a correction before its merge.
 
@@ -157,7 +157,9 @@ So there are no scripts, no attributes that hold code, no frames, forms or style
 
 An `id` has letters, digits and `-`. A Markdown heading gets its own from its text, and can have any that the site does not use itself: `_top` and those that start with `starlight__` are refused.
 
-HTML in a page looks as it would on a page of this repository, where the site adds nothing to it either. So `<h2>` gets no address, no link and no place in the list of contents, and `<pre>` no frame. A paragraph, a heading or a code block that stands in a `<table>` and in no cell is refused: a browser would move it out of the table, and a heading would lose its link. In a card, which is a link, that is what the page needs: a link cannot stand in a link.
+HTML in a page looks as it would on a page of this repository, where the site adds nothing to it either. So `<h2>` gets no address, no link and no place in the list of contents, and `<pre>` no frame. In a card, which is a link, that is what the page needs: a link cannot stand in a link.
+
+A table written as HTML can have Markdown in its cells. A paragraph, a heading or a code block of Markdown that stands in such a table and in no cell is refused: a browser moves it out of the table, and the site would add no link and no frame to it. HTML written by hand in that place, such as `<table><h2>x</h2></table>`, is accepted, and a browser moves it too.
 
 A parser that works like a browser's reads the rendered page, because a search in the source would miss capital letters, encoded characters and broken tags. It does so twice.
 

@@ -23,8 +23,10 @@ export function differences(root, released, later, development) {
     if (!there.has(path)) return { path, state, missing: ['development does not have this file'] };
     const [now, other] = [textAt(later, path), textAt(development, path)];
     if (now === other) return { path, state, missing: [] };
-    const [old, lines, others] = [before ? textAt(released, path) : '', now, other].map(linesOf);
-    const added = [...lines].filter(line => !old.has(line));
+    // The release has no lines of a new file. What was taken out of it since is in its first version.
+    const [first] = before ? [released] : git(root, 'rev-list', '--reverse', `${released}..${later}`, '--', path).split('\n');
+    const [old, lines, others] = [textAt(first, path), now, other].map(linesOf);
+    const added = [...lines].filter(line => !before || !old.has(line));
     const removed = [...old].filter(line => !lines.has(line));
     if (!added.length && !removed.length) return { path, state, missing: ['the same lines as in the release, in another order or number. Compare the file yourself'] };
     return { path, state, missing: [
@@ -34,6 +36,25 @@ export function differences(root, released, later, development) {
   });
 }
 
+/** The list, line by line. @param {Pick<import('./src/sources.mjs').Source, 'root'|'tag'|'commit'|'checkout'>} source
+ * @param {string} development @param {Map<string, string>} addresses Where the site shows a file. */
+export function listing({ root, tag, commit, checkout }, development, addresses) {
+  const found = differences(root, commit, checkout, development);
+  const lines = [
+    `Texts of ${checkout} that differ from the release ${tag}, compared with development at ${git(root, 'rev-parse', development)}.`,
+    '+ is a corrected line that development does not have, and - one that was taken out here and is still there.',
+    'The release does not have a new file, so - counts there from the first version of the file after the release.',
+  ];
+  for (const { path, state, missing } of found) {
+    const place = addresses.get(path) ?? (path === listFile ? 'the list of the pages' : state === 'deleted' ? 'no page' : 'not on the site');
+    lines.push('', `${logLine(path)} (${state}): ${place}`, ...missing.map(line => `    ${logLine(line)}`));
+  }
+  const open = found.filter(({ missing }) => missing.length);
+  lines.push('', `${found.length} ${found.length === 1 ? 'file differs' : 'files differ'} from the release. `
+    + (open.length ? `Development does not have all of ${open.length}:` : 'Development has all of it.'));
+  return [...lines, ...open.map(({ path }) => `  ${logLine(path)}`)];
+}
+
 if (import.meta.main) {
   const { root, repository, tag, commit, checkout } = engine;
   if (!guide || checkout === commit) {
@@ -41,17 +62,7 @@ if (import.meta.main) {
   } else {
     const branch = 'refs/remotes/origin/development';
     git(root, 'fetch', '--quiet', '--depth=1', '--no-tags', repository, `+refs/heads/development:${branch}`);
-    const found = differences(root, commit, checkout, branch);
-    console.log(`Texts of ${checkout} that differ from the release ${tag}, compared with development at ${git(root, 'rev-parse', branch)}.`);
-    console.log('+ is a corrected line that development does not have, and - one that was taken out here and is still there.');
-    for (const { path, state, missing } of found) {
-      const address = guide.list.addresses.get(path);
-      const place = address ? base + address.slice(1) : path === listFile ? 'the list of the pages' : state === 'deleted' ? 'no page' : 'not on the site';
-      console.log(`\n${logLine(path)} (${state}): ${place}`);
-      for (const line of missing) console.log(`    ${logLine(line)}`);
-    }
-    const open = found.filter(({ missing }) => missing.length);
-    console.log(`\n${found.length} files differ from the release. Development does not have all of ${open.length} of them${open.length ? ':' : ''}`);
-    for (const { path } of open) console.log(`  ${logLine(path)}`);
+    const addresses = new Map([...guide.list.addresses].map(([file, address]) => [file, base + address.slice(1)]));
+    console.log(listing(engine, branch, addresses).join('\n'));
   }
 }

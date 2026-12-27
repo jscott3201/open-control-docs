@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import pins from '../pins.json' with { type: 'json' };
-import { differences } from '../differences.mjs';
+import { differences, listing } from '../differences.mjs';
 import { fetchSource } from '../fetch-sources.mjs';
 import { git, gitOutside, toolEnvironment } from '../src/processes.mjs';
 import { checkPin, projectOf, requireCleanCheckout, requirePinned } from '../src/sources.mjs';
@@ -157,6 +157,20 @@ function checkLaterTexts() {
   assert.deepEqual(missing(changedLines, after([changedLines], { 'docs/page.md': plain('page') }), elsewhere), [['- shared']], 'The line that is gone in both is no question');
   assert.deepEqual(differences(root, released, changedLines, changedLines).filter(({ missing }) => missing.length), [], 'Development has everything');
   assert.deepEqual(differences(root, released, released, elsewhere), []);
+  // The release has no new file, so what was taken out of one is found in its first version.
+  const firstVersion = after([corrected], { 'docs/new.md': plain('kept\nwrong\ngone') });
+  const secondVersion = after([after([firstVersion], { 'docs/page.md': plain('x') })], { 'docs/new.md': plain('kept\nright') });
+  assert.deepEqual(differences(root, released, secondVersion, after([released], { 'docs/new.md': plain('wrong') })).at(0), { path: 'docs/new.md', state: 'new', missing: ['+ kept', '+ right', '- wrong'] });
+  const pinnedTexts = { root, tag: 'v1.2.3', commit: released, checkout: changedLines };
+  assert.deepEqual(listing(pinnedTexts, elsewhere, new Map([['docs/page.md', '/page/']])), [
+    `Texts of ${changedLines} that differ from the release v1.2.3, compared with development at ${elsewhere}.`,
+    '+ is a corrected line that development does not have, and - one that was taken out here and is still there.',
+    'The release does not have a new file, so - counts there from the first version of the file after the release.',
+    '', 'docs/link.md (deleted): no page', '', 'docs/list.md (new): not on the site', '    development does not have this file', '', 'docs/new.md (new): not on the site',
+    '', 'docs/page.md (changed): /page/', '    + new line', '    - page', '', 'docs/run.sh (deleted): no page', '    development still has this file',
+    '', '5 files differ from the release. Development does not have all of 3:', '  docs/list.md', '  docs/page.md', '  docs/run.sh',
+  ]);
+  assert.equal(listing({ ...pinnedTexts, checkout: corrected }, corrected, new Map()).at(-1), '1 file differs from the release. Development has all of it.');
 
   // Only the branch for corrections keeps a commit.
   assert.doesNotThrow(() => fetched(sourceOf(corrected)), 'The branch has moved on');
@@ -351,8 +365,15 @@ try {
   for (const DOCS_RELEASE of ['', 'v0', 'v01', '1', 'v1.0', 'V1', 'v1 ', 'not released']) {
     assert.throws(() => said({ DOCS_RELEASE }), /DOCS_RELEASE has to be the number of a documentation release, such as v1/, DOCS_RELEASE);
   }
-  assert.throws(() => said({ DOCS_RELEASE: 'v1', DOCS_TRIAL_ENGINE: later }), /A documentation release cannot be built from a trial/);
-  assert.equal(said()[0], `Engine ${pins.engine.tag.slice(1)} · ${pins.engine.commit}`, 'The commit of the release, not that of the texts');
+  // A trial can be of a later commit, and of the release's own.
+  for (const DOCS_TRIAL_ENGINE of [later, pins.engine.commit]) {
+    assert.throws(() => said({ DOCS_RELEASE: 'v1', DOCS_TRIAL_ENGINE }), /A documentation release cannot be built from a trial/);
+  }
+  // With whatever texts, the version is the release's. A trial shows that with any pins.
+  const engineRelease = `Engine ${pins.engine.tag.slice(1)} · ${pins.engine.commit}`;
+  assert.equal(said()[0], engineRelease);
+  assert.deepEqual(said({ DOCS_TRIAL_ENGINE: later }).slice(0, 2), [engineRelease, `Text from commit ${later.slice(0, 8)}, later than the release`]);
+  assert.deepEqual(said({ DOCS_TRIAL_ENGINE: pins.engine.commit }), [engineRelease, `Documentation: not released · ${own}`]);
   assert.deepEqual(said({}, `{ release: 'Engine 1.2.3', revision: '${released}', texts: '${later}' }`).slice(0, 2),
     [`Engine 1.2.3 · ${released}`, `Text from commit ${later.slice(0, 8)}, later than the release`]);
   assert.deepEqual(said({}, `{ release: 'Engine 1.2.3', revision: '${released}' }, true`),
