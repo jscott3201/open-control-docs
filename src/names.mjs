@@ -1,0 +1,119 @@
+// The names that a page of a project uses in place of values that change with a release, such as
+// {{version}}. They are replaced in the Markdown, before anything else reads it.
+import { readFileSync, realpathSync, statSync } from 'node:fs';
+import { extname, join, relative } from 'node:path';
+import { markdownToMdast } from 'satteri';
+
+/** @typedef {import('./sources.mjs').Project} Project */
+/** @typedef {import('satteri').MdastNode} Node */
+
+/** The features that Astro and Starlight turn on for a page. */
+export const features = { gfm: true, directive: true, smartPunctuation: true, frontmatter: false };
+
+// Any other name for the language would draw the code without colours.
+/** @type {Record<string, string>} */
+const languages = { json: 'json', jsonld: 'json', md: 'md', py: 'python', rs: 'rust', sh: 'sh', toml: 'toml', yaml: 'yaml', yml: 'yaml' };
+
+/** @param {string} text */
+export const outline = text => /** @type {import('mdast').Root} */ (markdownToMdast(text, { features }));
+
+/** Paths with only these need no escape in an address or in Markdown. */
+export const plainPath = /^[\w.+@/-]+$/;
+
+/** Find a file of a project, through links if they stay in the project. Git's list spells each path
+ * exactly and has nothing from outside, from .git or from an ignored folder.
+ * @param {Project} project @param {string} path @returns {string} The file itself. */
+export function findFile({ name, root, files }, path) {
+  if (!plainPath.test(path) || !files.has(path)) throw Error(`the project ${name} has no file ${path}`);
+  let target = '';
+  try {
+    target = relative(realpathSync(root), realpathSync(join(root, path)));
+  } catch { /* The link leads nowhere. */ }
+  if (!files.has(target) || !statSync(join(root, target)).isFile()) throw Error(`${path} is a link that does not lead to a file of the project ${name}`);
+  return join(root, target);
+}
+
+/** @param {string} file */
+export function readText(file) {
+  return new TextDecoder('utf-8', { fatal: true }).decode(readFileSync(file)).replace(/\r\n?/g, '\n');
+}
+
+/** Every node of a page, from the top. @param {Node} node @returns {Generator<Node>} */
+export function* nodes(node) {
+  yield node;
+  if ('children' in node) for (const child of node.children) yield* nodes(child);
+}
+
+const escape = 'To write braces, put a backslash before them';
+
+/** Does a code block carry the word `names` after its language? @param {string|null|undefined} meta */
+const named = meta => /(?:^|\s)names(?:\s|$)/.test((meta ?? '').replace(/"[^"]*"|'[^']*'/g, '""'));
+
+/** @param {string} text @param {(line: number, message: string) => void} report */
+function structure(text, report) {
+  /** Lines of code that stay as they are. @type {Set<number>} */
+  const literal = new Set();
+  /** Lines that are a paragraph of their own, outside of lists, quotes and HTML. @type {Set<number>} */
+  const alone = new Set();
+  const root = outline(text);
+  for (const { type, position } of root.children) {
+    if (type === 'paragraph' && position?.start.line === position?.end.line) alone.add(position?.start.line ?? 0);
+  }
+  for (const node of nodes(root)) {
+    if (node.type !== 'code' || named(node.meta) || !node.position) continue;
+    if (node.lang === 'names') report(node.position.start.line, 'names has to stand after the language of the code');
+    for (let line = node.position.start.line; line <= node.position.end.line; line++) literal.add(line);
+  }
+  return { literal, alone };
+}
+
+/** Replace the names of a page. `lineOf` gives the line of the page for each line of the result.
+ * @param {string} source @param {Project} own The project of the page.
+ * @param {Map<string, Project>} projects Those that a page can name.
+ * @param {(line: number, message: string) => void} report */
+export function replaceNames(source, own, projects, report) {
+  const { literal, alone } = structure(source, report);
+  /** @type {string[]} */
+  const result = [];
+  /** @type {number[]} */
+  const lineOf = [];
+
+  /** @param {string} inner What stands between the braces. @param {boolean} whole Nothing else is in the paragraph. */
+  const replace = (inner, whole) => {
+    const [, other, kind, path] = /^\s*(?:([a-z][a-z0-9]*)\.)?(version|tag|commit|(?:file|include)(?=:))(?::\s*(\S+))?\s*$/.exec(inner) ?? [];
+    const project = other ? projects.get(other) : own;
+    const takesPath = kind === 'file' || kind === 'include';
+    if (!kind || !project || takesPath !== !!path) {
+      throw Error(`unknown name {{${inner}}}. There are version, tag, commit, file: path and include: path, alone or with a project `
+        + `and a dot in front (${[...projects.keys()].join(', ')}). ${escape}`);
+    }
+    if (kind === 'version' || kind === 'tag' || kind === 'commit') return project[kind];
+    const file = findFile(project, path);
+    if (kind === 'file') return `${project.repository}/blob/${project.pinned}/${path}`;
+    if (!whole) throw Error(`{{${inner}}} has to be a paragraph of its own, from the start of the line`);
+    const text = readText(file).replace(/\n+$/, '');
+    // No line of the file can end a fence that is longer than every one in it.
+    const fence = '`'.repeat(Math.max(2, ...[...text.matchAll(/`+/g)].map(([run]) => run.length)) + 1);
+    const title = project === own ? path : `${project.name}: ${path}`;
+    return `${fence}${languages[extname(path).slice(1)] ?? 'txt'} title="${title}"\n${text}\n${fence}`;
+  };
+
+  source.split('\n').forEach((line, index) => {
+    const number = index + 1;
+    const text = literal.has(number) ? line : line.replace(/\\\{\{|\{\{([^{}]*)\}\}|\{\{/g, (found, inner) => {
+      if (found.startsWith('\\')) return '{{';
+      try {
+        if (inner === undefined) throw Error(`{{ without }} in the same line. ${escape}`);
+        return replace(inner, alone.has(number) && found === line.trimEnd());
+      } catch (error) {
+        report(number, /** @type {Error} */ (error).message);
+        return '';
+      }
+    });
+    for (const part of text.split('\n')) {
+      result.push(part);
+      lineOf.push(number);
+    }
+  });
+  return { text: result.join('\n'), lineOf };
+}

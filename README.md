@@ -31,7 +31,7 @@ Then open <http://localhost:4321/open-control-docs/>.
 
 `npm run commands` follows the engine's guide: it clones the release, runs the commands of the pages and builds a small project against it. It takes about half a minute and needs a network.
 
-A build takes nothing but two commits, the engine's and this repository's. It stops if either checkout has a changed or a new file, so commit your work before you build. Only the `.gitignore` at the root can excuse a file; a list of your own cannot. `dist/build.json` names both commits, the tools and a checksum of the pages and of the Rust reference. `npm run preview` refuses files that no longer match it.
+A build takes nothing but the commits in `pins.json` and this repository's own. It stops if one of these checkouts has a changed or a new file, so commit your work before you build. Only the `.gitignore` at the root can excuse a file; a list of your own cannot. `dist/build.json` names the commits, the tools and a checksum of the pages and of the Rust reference. `npm run preview` refuses files that no longer match it.
 
 `CHECK_EXTERNAL=1` also requests every link that leaves the site, and `DOCS_SCREENSHOTS=<folder>` saves pictures of the pages. Both belong in front of `npm test`.
 
@@ -45,7 +45,7 @@ The chapters under `docs/` come from the engine. To see your edits of them, poin
 DOCS_SOURCE_ENGINE=../open-control-engine npm run dev
 ```
 
-A chapter then stands at an address such as `/open-control-docs/engine/reference/docs-architecture.html/`. A production build refuses this variable.
+A chapter then stands at an address such as `/open-control-docs/engine/reference/docs-architecture.html/`. A page that the engine lists in `docs/site.json` stands at its own address, and a mistake in it shows in the terminal. A production build refuses this variable.
 
 ## Move the pin to a new release
 
@@ -67,6 +67,9 @@ git ls-remote https://github.com/jscott3201/open-control-engine 'refs/tags/v0.14
 | `fetch-sources.mjs`, `src/sources.mjs` | Fetch the pinned commit and check it. Only `src/sources.mjs` knows where it is. |
 | `src/processes.mjs` | Every call of Git, and the variables that the engine's Python and Cargo get. If a build on your machine needs one more, add its name there. |
 | `src/guide.mjs`, `src/identity.mjs` | Addresses, left column, version |
+| `src/list.mjs`, `src/names.mjs`, `src/pages.mjs` | A project's own pages: its `docs/site.json`, the names in them, and their way into the site |
+| `src/markup.mjs` | What HTML a page can have. Everything that is not on its lists is refused. |
+| `src/Content.astro` | The layouts that `docs/site.json` can name |
 | `src/reference.mjs` | The engine's chapters, read from its Markdown |
 | `assemble.mjs` | Gives each chapter its address, and copies the files that go with it |
 | `rustdoc.mjs` | The Rust reference and `build.json` |
@@ -87,7 +90,7 @@ Three packages that others bring in are held at patched versions by `overrides` 
 | -- | -- | -- | -- |
 | `css-what` | 8.1.0 | `svgo` and `css-select` 6 (`^7.0.0`), `cheerio-select` and `css-select` 5 (`^6.1.0`) | all of them ask for 8.1.0 or later |
 | `domutils` | 4.1.2, through `domutils-compat/` | `cheerio`, `cheerio-select`, `htmlparser2` and both `css-select` versions (`^3`) | see below |
-| `parse5` | 8.1.1 | `cheerio` and its two parse5 adapters (`^7`) | all of them ask for 8.1.1 or later |
+| `parse5` | 8.1.1 | `cheerio` and its two parse5 adapters (`^7`) | all of them ask for 8.1.1 or later. It stays a development dependency, because `src/markup.mjs` uses it. |
 
 `domutils` 4 no longer exports `isTag`, which the selectors of `cheerio` 1.2.0 still call ([cheeriojs/cheerio#5852](https://github.com/cheeriojs/cheerio/issues/5852)). `domutils-compat/` is a local package that adds that one export back. The override gives it to every package that asks for `domutils`, and gives `domutils` 4.1.2 to `domutils-compat` alone. The real package keeps its own name in the lock file, so that GitHub still reports a new advisory for it.
 

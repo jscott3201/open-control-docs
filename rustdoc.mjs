@@ -8,7 +8,7 @@ import { builder, requireProductionInputs } from './assemble.mjs';
 import { base, libraryPin, release, revision, section, upgradeFrom, version } from './src/guide.mjs';
 import { edition } from './src/identity.mjs';
 import { toolEnvironment } from './src/processes.mjs';
-import { engine } from './src/sources.mjs';
+import { engine, sources } from './src/sources.mjs';
 
 // Reviewed normal workspace dependencies, not additional host entry points.
 // Rustdoc links to a local dependency only if its output directory exists.
@@ -85,6 +85,7 @@ export function identity() {
   for (const tool of [rustdoc, rustc]) assert.equal(tool.split(' ')[1], pin);
   return {
     ...edition, builder, base, libraryPin, upgradeFrom,
+    pins: Object.fromEntries(sources.map(({ name, tag, commit }) => [name, { tag, commit }])),
     astro: JSON.parse(readFileSync('node_modules/astro/package.json', 'utf8')).version,
     starlight: JSON.parse(readFileSync('node_modules/@astrojs/starlight/package.json', 'utf8')).version,
     rustdoc, rustc, cargo: run('cargo', '--version'), node: process.version,

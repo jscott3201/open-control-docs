@@ -5,7 +5,7 @@ import { dirname, join, normalize } from 'node:path/posix';
 import { load } from 'cheerio';
 import MarkdownIt from 'markdown-it';
 import { assets, chapters, drafts } from './chapters.mjs';
-import { base, quickstart, repository, revision } from './guide.mjs';
+import { base, guide, quickstart, repository, revision } from './guide.mjs';
 import { toolEnvironment } from './processes.mjs';
 import { engine } from './sources.mjs';
 import { probe } from '../tests/literals.mjs';
@@ -123,6 +123,7 @@ export function reference() {
   const rewrite = [];
   const routes = new Map(chapters.map(c => [c.file, c.path]));
   for (const file of assets) routes.set(file, file);
+  for (const [file, address] of guide?.list.addresses ?? []) routes.set(file, address.slice(1));
   const documents = chapters.map(c => {
     const test = process.env.CHECK_LITERALS && c.file === 'docs/authority-claims.md';
     return { ...c, $: markdown(read(c.file) + (test ? probe() : '')) };

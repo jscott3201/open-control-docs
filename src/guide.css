@@ -81,3 +81,18 @@ site-search [data-open-modal] > kbd { display: none !important; }
   .welcome h2 { margin-top: 2rem; }
   .mobile-theme { display: block; }
 }
+/* The same start page from a project's Markdown: title, text and button beside the picture. */
+.welcome.page p:has(> .start) { margin: 0; font-size: 1rem; }
+.welcome.page > figure { margin: 0; }
+@media (min-width: 50rem) {
+  .welcome.page { display: grid; grid-template: 1fr repeat(4, auto) 1fr / 1.1fr 1fr; column-gap: 6%; }
+  .welcome.page > * { grid-column: 1 / -1; }
+  .welcome.page > .edition { grid-area: 2 / 1; justify-self: start; }
+  .welcome.page > h1 { grid-area: 3 / 1; }
+  .welcome.page > h1 + p { grid-area: 4 / 1; margin: 0; }
+  .welcome.page > p:has(> .start) { grid-area: 5 / 1; }
+  .welcome.page > figure { grid-area: 1 / 2 / 7; align-self: center; }
+  .welcome.page > h2 { margin-bottom: 0; }
+  .welcome.page > .paths { margin-top: 1rem; }
+}
+@media (max-width: 50rem) { .welcome.page > figure { margin-top: 2rem; } }

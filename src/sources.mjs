@@ -1,16 +1,21 @@
 // The one place that knows where the sources of a project are. Everything that the site takes
 // from a project comes from a checkout of the commit that pins.json names for it.
 import assert from 'node:assert/strict';
-import { lstatSync, readFileSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { git } from './processes.mjs';
 
 /** @typedef {{ repository: string, tag: string, commit: string }} Pin */
 /** @typedef {Pin & { name: string, root: string, local: string|undefined }} Source */
+/** What the pages of a project can name. `commit` is the release's own, which a reader checks out.
+ * `pinned` is the one that the pages come from, and `files` are its files.
+ * @typedef {{ name: string, root: string, repository: string, version: string, tag: string, commit: string,
+ *   pinned: string, files: Set<string> }} Project */
 
 /** @param {string} name @param {Partial<Pin>|undefined} pin @returns {Pin} */
 export function checkPin(name, pin) {
   const { repository = '', tag = '', commit = '' } = pin ?? {};
+  assert(/^[a-z][a-z0-9]*$/.test(name), `pins.json: the name of a project has only small letters and digits, not ${name}`);
   assert(/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/.test(repository), `pins.json: ${name} needs the address of its repository`);
   assert(/^v\d+\.\d+\.\d+$/.test(tag), `pins.json: ${name} needs a release tag, such as v1.2.3`);
   assert(/^[0-9a-f]{40}$/.test(commit), `pins.json: ${name} needs a full commit of 40 characters`);
@@ -27,7 +32,9 @@ function source(name) {
 }
 
 export const engine = source('engine');
-export const sources = [engine];
+// A project without a section here gives only the names that pages of another project use, such as
+// {{library.tag}}.
+export const sources = [engine, ...Object.keys(pins).filter(name => name !== 'engine').map(source)];
 
 // The fetch and the build write into the checkout. Through a link they would change someone's clone.
 /** @param {string} root */
@@ -45,6 +52,18 @@ export function commitOf(root, name) {
   } catch {
     return '';
   }
+}
+
+/** Read what the pages can name from a checkout. @param {Source} source @returns {Project} */
+export function projectOf({ name, root, repository, tag, commit, local }) {
+  assert(existsSync(join(root, '.git')), `No sources of ${name}. ${local ? `Check DOCS_SOURCE_${name.toUpperCase()}` : 'Run: npm run sources'}`);
+  const pinned = local ? git(root, 'rev-parse', 'HEAD') : commit;
+  // For a page that is still being written, a new file counts and a deleted one does not. The build
+  // refuses both later.
+  const files = git(root, 'ls-files', '-z', '--cached', '--others', '--exclude-standard').split('\0')
+    .filter(file => file && lstatSync(join(root, file), { throwIfNoEntry: false }));
+  return { name, root, repository, tag, version: tag.slice(1), pinned, files: new Set(files),
+    commit: local ? pinned : commitOf(root, `refs/tags/${tag}`) };
 }
 
 // Only the .gitignore at the root can excuse a file, because every checkout has the same one. A
