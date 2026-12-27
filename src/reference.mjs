@@ -1,11 +1,11 @@
-import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, lstatSync } from 'node:fs';
 import { dirname, join, normalize } from 'node:path/posix';
 import { load } from 'cheerio';
 import MarkdownIt from 'markdown-it';
 import { assets, chapters, drafts } from './chapters.mjs';
-import { base, quickstart, repository, revision } from './guide.mjs';
+import { base, guide, quickstart, repository, revision } from './guide.mjs';
+import { ensure } from './mistakes.mjs';
 import { toolEnvironment } from './processes.mjs';
 import { engine } from './sources.mjs';
 import { probe } from '../tests/literals.mjs';
@@ -36,10 +36,12 @@ export function markdown(text) {
 /** @param {string} file */
 function read(file) {
   for (let part = file; part !== '.'; part = dirname(part)) {
-    assert(!lstatSync(join(engine.root, part)).isSymbolicLink(), part);
+    ensure(!lstatSync(join(engine.root, part)).isSymbolicLink(), `${part} is a link`);
   }
   return readFileSync(join(engine.root, file), 'utf8');
 }
+
+const landingPage = 'site/index.md';
 
 // Reuse the book adapter's guarded README extraction and surrounding safety
 // prose. Only the adapter-owned landing page contains authored HTML.
@@ -56,35 +58,44 @@ with tempfile.TemporaryDirectory() as directory:
 `], { cwd: engine.root, env: toolEnvironment(), encoding: 'utf8' });
   /** @type {[string,string]} */
   const [example, chapter] = JSON.parse(result);
-  assert.equal(example, read(quickstart).replace(/^(?:(?:\/\/!|#!\[).*?\n)+\n/, ''));
+  ensure(example === read(quickstart).replace(/^(?:(?:\/\/!|#!\[).*?\n)+\n/, ''), `The README's example is not ${quickstart}`);
   const intro = markdown(chapter);
   intro('h1').remove();
   intro('a').each((_, node) => {
     const route = chapters.find(c => c.file === node.attribs.href);
-    assert(route, node.attribs.href);
+    ensure(route, `The example links to ${node.attribs.href}, which is no chapter`);
     node.attribs.href = base + route.path;
   });
-  const landing = load(read('site/index.md'), null, false);
-  landing('*').each((_, node) => {
-    assert(node.type === 'tag', 'Unexpected landing markup');
-    assert(['div', 'section', 'nav', 'article', 'p', 'a', 'h1', 'h2', 'h3'].includes(node.name), node.name);
+  return { example, landing: landing(read(landingPage)), quickstart: intro.html() };
+}
+
+/** Check the engine's landing page, and lead its links into the site. @param {string} text */
+export function landing(text) {
+  const page = load(text, null, false);
+  page('*').each((_, node) => {
+    ensure(node.type === 'tag', `${landingPage}: only elements and text are allowed`);
+    ensure(['div', 'section', 'nav', 'article', 'p', 'a', 'h1', 'h2', 'h3'].includes(node.name), `${landingPage}: <${node.name}> is not allowed`);
     for (const attr of Object.keys(node.attribs)) {
-      assert(['class', 'id', 'aria-label', 'aria-labelledby', 'href'].includes(attr), attr);
+      ensure(['class', 'id', 'aria-label', 'aria-labelledby', 'href'].includes(attr), `${landingPage}: <${node.name}> cannot have the attribute ${attr}`);
     }
     if (node.name === 'a') {
       const href = node.attribs.href;
-      assert(href === 'quickstart.html' || chapters.some(c => c.path === href), href);
+      ensure(href === 'quickstart.html' || chapters.some(c => c.path === href), `${landingPage}: the link "${href}" leads to no chapter`);
       node.attribs.href = base + href;
     }
     if (/^h[123]$/.test(node.name)) node.tagName = `h${Number(node.name[1]) + 1}`;
   });
-  return { example, landing: landing.html(), quickstart: intro.html() };
+  return page.html();
 }
 
 /** @param {string[]} paths */
 export function checkManifest(paths) {
-  assert.deepEqual([...chapters.map(c => c.file), ...drafts, ...assets].sort(), paths.sort());
-  assert.equal(new Set(chapters.map(c => c.path)).size, chapters.length);
+  const registered = [...chapters.map(c => c.file), ...drafts, ...assets];
+  /** @param {string[]} list @param {string} path */
+  const count = (list, path) => list.filter(entry => entry === path).length;
+  const wrong = [...new Set([...paths, ...registered])].filter(path => count(paths, path) !== count(registered, path));
+  ensure(!wrong.length, `The engine's documentation and the lists here differ: ${wrong.join(', ')}`);
+  ensure(new Set(chapters.map(c => c.path)).size === chapters.length, 'Two chapters have one address');
 }
 
 // Keep the engine's declaration lookup and README extraction as the only
@@ -123,6 +134,7 @@ export function reference() {
   const rewrite = [];
   const routes = new Map(chapters.map(c => [c.file, c.path]));
   for (const file of assets) routes.set(file, file);
+  for (const [file, address] of guide?.list.addresses ?? []) routes.set(file, address.slice(1));
   const documents = chapters.map(c => {
     const test = process.env.CHECK_LITERALS && c.file === 'docs/authority-claims.md';
     return { ...c, $: markdown(read(c.file) + (test ? probe() : '')) };
@@ -139,7 +151,7 @@ export function reference() {
       const route = raw ? routes.get(target) : path;
       if (route) node.attribs[attr] = base + route + href.slice(raw.length);
       else {
-        assert(raw.startsWith('../') && !target.startsWith('../'), `${file}: ${href}`);
+        ensure(raw.startsWith('../') && !target.startsWith('../'), `${file}: the link "${href}" leads to no chapter or file`);
         links.push([file, href]);
         rewrite.push(url => { node.attribs[attr] = url; });
       }
@@ -158,7 +170,7 @@ export function reference() {
       $(node).attr('id', slug);
       return { text, slug, depth: Number(node.tagName.slice(1)) };
     });
-    assert.equal($('h1').length, 1, chapter.file);
+    ensure($('h1').length === 1, `${chapter.file} needs one title`);
     const title = $('h1').remove();
     const html = $.html().replaceAll('\r', '&#13;');
     $.root().prepend(title);

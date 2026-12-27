@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { lstatSync, readFileSync } from 'node:fs';
+import { guide } from './guide.mjs';
+import { chapterAddress, listFile } from './list.mjs';
 
 // Publication order is also the reading order of the printable reference.
 const current = [
@@ -31,18 +33,17 @@ export function draftFiles(file) {
   assert.equal(new Set(data).size, data.length, 'Duplicate draft slug');
   return data.map(name => `docs/design/${name}.md`);
 }
-export const drafts = draftFiles('src/drafts.json');
+const list = guide?.list;
+/** The files under docs/ that are neither a chapter nor served with one. */
+export const drafts = list ? [listFile, ...list.pages.map(page => page.file),
+  ...list.groups.flatMap(group => group.pages.map(page => page.file)), ...list.unpublished] : draftFiles('src/drafts.json');
 
 // Titles come from the canonical first heading, including inline code.
 export const chapters = [
-  ...current.map(name => ({ name, historical: false })),
-  ...archive.map(name => ({ name: `design/${name}`, historical: true })),
-].map(({ name, historical }) => ({
-  file: `docs/${name}.md`,
-  path: `docs/${name === 'README' ? 'index' : name}.html`,
-  historical,
-}));
-export const assets = [
+  ...(list?.chapters ?? current.map(name => `docs/${name}.md`)).map(file => ({ file, historical: false })),
+  ...(list?.archive ?? archive.map(name => `docs/design/${name}.md`)).map(file => ({ file, historical: true })),
+].map(chapter => ({ ...chapter, path: chapterAddress(chapter.file).slice(1) }));
+export const assets = list?.files ?? [
   'docs/authority-claims.json', 'docs/diagrams/architecture-seam.svg', 'docs/diagrams/pipeline.svg',
   ...['results.txt', 'simulate.py', 'om/InitPulse.mo', 'om/InitPulse_res.csv',
     'om/PulseReview.mo', 'om/PulseReview.Pilot_res.csv', 'om/PulseSemantics.mo',

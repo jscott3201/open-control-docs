@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
 import { base, origin, repository, sidebar, site } from './src/guide.mjs';
@@ -5,11 +6,14 @@ import { engineeringFiles } from './assemble.mjs';
 import { publicApi } from './rustdoc.mjs';
 import sitemap from '@astrojs/sitemap';
 import { chapters } from './src/chapters.mjs';
+import { engine } from './src/sources.mjs';
 
 export default defineConfig({
   site: origin,
   base: site,
   trailingSlash: 'always',
+  // Two pages at one address are a mistake. Astro would only warn and drop one.
+  prerenderConflictBehavior: 'error',
   // The checkouts hold thousands of files that no page watches.
   vite: { server: { watch: { ignored: ['**/sources/**'] } } },
   integrations: [engineeringFiles(),
@@ -24,13 +28,15 @@ export default defineConfig({
     logo: { src: './src/mark.svg' },
     favicon: '/mark.svg',
     sidebar,
+    // The engine's own pages get the same marks on headings and code as the pages here.
+    markdown: { processedDirs: [join(engine.root, 'docs')] },
     // Deep Rust indentation otherwise leaves no room to wrap at phone widths.
     // One set of code colours serves the light theme and high contrast, which asks for 7 to 1.
     expressiveCode: { defaultProps: { wrap: true, preserveIndent: false }, minSyntaxHighlightingColorContrast: 7 },
     customCss: ['./src/theme/theme.css', './src/guide.css'],
     components: {
       Hero: './src/Welcome.astro', Footer: './src/Footer.astro', Banner: './src/Banner.astro',
-      Search: './src/Search.astro',
+      Search: './src/Search.astro', MarkdownContent: './src/Content.astro',
     },
   }), publicApi()],
 });

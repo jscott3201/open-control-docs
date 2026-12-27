@@ -1,6 +1,9 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { edition } from './identity.mjs';
 import { citedBy } from './cited.mjs';
-import { engine } from './sources.mjs';
+import { listFile, readList, sidebarOf } from './list.mjs';
+import { engine, projectOf, sources } from './sources.mjs';
 export const { revision, version, release, checkout, dependency } = edition;
 export const { repository } = engine;
 export const site = '/open-control-docs/';
@@ -16,8 +19,21 @@ export const vectors = 'crates/leverage/oce-cli/tests/fixtures/inputs/verify/eco
 export const quickstart = 'crates/oce-api/examples/quickstart.rs';
 // A local checkout for editing may already have the next version.
 export const { upgradeFrom, libraryPin } = citedBy(engine.local ? engine.tag.slice(1) : version);
-export const sidebar = [
-  { label: `${release} · ${revision.slice(0, 8)}`, items: [
+const label = `${release} · ${revision.slice(0, 8)}`;
+
+/** @returns {import('./pages.mjs').Guide} */
+function guideOfEngine() {
+  // A local checkout for editing says itself which version it is.
+  const project = { ...projectOf(engine), version: /** @type {string} */ (version) };
+  const projects = new Map(sources.map(source => [source.name, source === engine ? project : projectOf(source)]));
+  return { origin, site, section, project, projects, list: readList(project) };
+}
+// The engine's pages move into the engine with jscott3201/open-control-engine#1374. Until the pinned
+// commit has a list, the pages under src/content/docs/engine/ and the lists here and in
+// src/chapters.mjs stand in for it.
+export const guide = existsSync(join(engine.root, listFile)) ? guideOfEngine() : undefined;
+export const sidebar = guide ? sidebarOf(guide.list, section, label) : [
+  { label, items: [
     { label: 'Build from source', slug: 'engine/start/install' },
     { label: 'Test an economizer', slug: 'engine/start/sequence' },
     { label: 'Edit and replay a sequence', slug: 'engine/start/workflow' },

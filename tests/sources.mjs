@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { fetchSource } from '../fetch-sources.mjs';
 import { git, gitOutside, toolEnvironment } from '../src/processes.mjs';
-import { checkPin, requireCleanCheckout, requirePinned } from '../src/sources.mjs';
+import { checkPin, projectOf, requireCleanCheckout, requirePinned } from '../src/sources.mjs';
 
 const scratch = mkdtempSync(join(tmpdir(), 'site-sources-'));
 
@@ -81,6 +81,11 @@ try {
   assert.throws(() => requirePinned({ ...source, commit: later }), /is at .* not at/);
   assert.throws(() => requirePinned({ ...source, local: root }), /DOCS_SOURCE_ENGINE is only for npm run dev/);
   assert.throws(() => fetchSource({ ...source, local: root }), /DOCS_SOURCE_ENGINE is only for npm run dev/);
+  // A pin without a section here is fetched like the others, and gives the names of a page.
+  assert.deepEqual(projectOf(source), { name: 'engine', root, repository: source.repository, tag: 'v1.2.3', version: '1.2.3',
+    commit: released, pinned: released, files: new Set(['.gitignore', 'text.md']) });
+  assert.throws(() => projectOf({ ...source, root: join(scratch, 'sources/none') }), /No sources of engine\. Run: npm run sources/);
+  assert.throws(() => projectOf({ ...source, root: scratch, local: scratch }), /No sources of engine\. Check DOCS_SOURCE_ENGINE/);
   console.log('Pins: fetched one commit; refused another commit, an unknown commit, an unknown tag and a local checkout');
 
   // The rest needs no network: move the project out of the way.
@@ -157,13 +162,14 @@ try {
   // A page that is built here has to be one that everyone else gets, whatever ignores it.
   const pages = repository('pages');
   const accepted = git(pages, 'rev-parse', 'HEAD');
-  for (const file of ['dist/index.html', 'sources/engine/text.md', '.astro/types.d.ts', 'node_modules/a/index.js']) write(join(pages, file), '');
+  for (const file of ['dist/index.html', 'sources/engine/text.md', '.astro/types.d.ts', 'node_modules/a/index.js',
+    'domutils-compat/node_modules/a/index.js']) write(join(pages, file), '');
   requireCleanCheckout(pages, accepted);
   const page = 'src/content/docs/engine';
   process.env.XDG_CONFIG_HOME = join(scratch, 'settings');
   write(join(scratch, 'settings/git/ignore'), 'everywhere.md\n');
   write(join(pages, '.git/info/exclude'), 'here.md\n');
-  for (const file of [`${page}/sources/page.md`, `${page}/dist/page.md`, `${page}/everywhere.md`, `${page}/here.md`]) {
+  for (const file of [`${page}/sources/page.md`, `${page}/dist/page.md`, `${page}/node_modules/page.md`, 'tests/node_modules/a.mjs', `${page}/everywhere.md`, `${page}/here.md`]) {
     write(join(pages, file), 'planted');
     assert.throws(() => requireCleanCheckout(pages, accepted), { message: new RegExp(`has changes:\n\\?\\? ${file}$`) });
     rmSync(join(pages, file));
@@ -171,7 +177,7 @@ try {
   write(join(pages, page, 'own/.gitignore'), '*\n');
   write(join(pages, page, 'own/page.md'), 'planted');
   assert.throws(() => requireCleanCheckout(pages, accepted), /own\/\.gitignore\n\?\? .*own\/page\.md/);
-  console.log('A page in a folder "sources" or "dist", or one that a list outside the repository ignores, stops the build');
+  console.log('A page in a folder "sources", "dist" or "node_modules", or one that a list outside the repository ignores, stops the build');
 
   const tools = { PATH: '/bin', HOME: '/home', CARGO_BUILD_JOBS: '4' };
   assert.deepEqual(toolEnvironment({ ...tools, GITHUB_TOKEN: 'x', CARGO_REGISTRY_TOKEN: 'x', PYTHONPATH: 'x', RUSTFLAGS: 'x',
@@ -182,11 +188,12 @@ try {
   const pin = { repository: 'https://github.com/owner/project', tag: 'v1.2.3', commit: released };
   assert.deepEqual(checkPin('engine', pin), pin);
   assert.throws(() => checkPin('engine', undefined), /engine needs the address/);
+  for (const name of ['Engine', 'an-engine', '../engine', '', '1engine']) assert.throws(() => checkPin(name, pin), /only small letters and digits/);
   for (const patch of [{ repository: upstream }, { repository: 'https://example.org/owner/project' }, { tag: 'main' },
     { tag: '--upload-pack=x' }, { tag: '1.2.3' }, { commit: released.slice(0, 8) }, { commit: 'main' }, { commit: '' }]) {
     assert.throws(() => checkPin('engine', { ...pin, ...patch }), /pins\.json: engine needs/);
   }
-  console.log('Pin syntax: another host, a branch, a short commit and missing values refused');
+  console.log('Pin syntax: another host, a branch, a short commit, missing values and names that are no folder refused');
 } finally {
   rmSync(scratch, { recursive: true, force: true });
 }

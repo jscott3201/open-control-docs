@@ -26,28 +26,114 @@ A correction to the texts of a released version is a branch in the project that 
 * **The branch stays, and it is protected** against deletion and against force pushes. The site can only be built again while the commit exists.
 * **Each correction also goes into `development`.** Otherwise the next release loses it. The pull request that corrects the branch says where the same change went.
 
+A project can have a pin before it has a section here. Then pages of the other projects can use its names, and nothing else is taken from it.
+
 The table of versions on the start page is written from `pins.json` and from the pins that the releases themselves carry. If the library's own pin of the engine names another version than ours, the table says so.
 
 ## What a project hands over
 
-A file `docs/site.json` in the project lists its pages in order, with their groups. A page is plain Markdown. It can use a small, fixed set of names, which the build replaces before it renders:
+Two things, both in its folder `docs/`: a list, `docs/site.json`, and the pages, in plain Markdown. A mistake in either stops the build, with the page and the line.
 
-* `{{version}}`, `{{tag}}`, `{{commit}}`: the project's own, or another project's with its name in front
-* `{{file: path}}`: a link to a file at the pinned commit
-* `{{include: path}}`: the content of a file at the pinned commit, as a code block
+### The list
 
-An unknown name, a missing file or a page that is not in the list stops the build. So do these:
+```json
+{
+  "pages": [
+    { "file": "guide/README.md", "address": "/", "layout": "start",
+      "description": "Run and test building control sequences." },
+    { "pages": [
+      { "label": "Build from source", "file": "guide/install.md", "address": "/start/install/",
+        "description": "Build the engine, CLI and examples from one checkout." }
+    ] },
+    { "label": "User guides", "pages": [
+      { "label": "Engine and host", "file": "guide/design.md", "address": "/explore/design/",
+        "description": "Which work belongs to the engine, and which to its host." }
+    ] }
+  ],
+  "chapters": ["README.md", "architecture.md"],
+  "archive": ["design/port-names.md"],
+  "files": ["diagrams/pipeline.svg"],
+  "unpublished": ["design/next-step.md"]
+}
+```
 
-* **A path that leaves the project.** `{{file}}` and `{{include}}` accept only paths inside the checkout, and follow no link that leads out of it.
-* **HTML that acts in the reader's browser:** scripts, attributes that hold code such as `onclick`, addresses that start with `javascript:`, and embedded frames. Markdown lets such HTML through, so the build looks for it in the rendered text of each page, before the site adds its own scripts.
+| Field | What it says |
+| -- | -- |
+| `pages` | The pages and groups, in the order of the left column. An entry with `pages` of its own is a group. |
+| `label` of a group | Its name in the left column. One group can go without: the site puts the project's version there. |
+| `label` of a page | Its name in the left column. A page outside the groups has none and is not in that column. |
+| `file` | The Markdown file, from `docs/` |
+| `address` | Where the page stands in the project's section: small letters, digits and `-`, between slashes. `/` is the start of the section, and `/api/` belongs to the Rust reference. The last part cannot be `index`, because `/a/index/` and `/a/` are the same page. |
+| `description` | One sentence for search engines and link previews |
+| `layout` | Only for a page that does not look like the others. There is one, `start`: the text stands beside a picture, without a left column. |
+| `chapters`, `archive` | The chapters and design notes from the engine's old book, in order. Each keeps the address that it had there, so its address is not in the list. The rules for pages below do not hold for them: they allow no HTML at all, and no names. |
+| `files` | Files that a chapter shows or links to: `.csv`, `.json`, `.mo`, `.py`, `.sh`, `.svg` and `.txt`. A drawing has to follow the rules for drawings below. |
+| `unpublished` | Files in the folder that are not on the site |
 
-Real examples contain double braces too, a GitHub workflow for instance. Therefore a code block stays as it is written, unless it carries the word `names` after its language. In running text, a backslash before the braces, `\{{version}}`, writes them literally.
+`label` and `description` are text: no Markdown and no names. The title of a page is its first line.
+
+Every file in `docs/` stands in the list once. The build refuses a file that is missing in the folder or in the list, a file, an address or a field that is there twice, a path that leads out of `docs/`, a link in place of a file, and any field that is not in this table.
+
+### A page
+
+A page starts with its title, `# Title`, in its first line, and has no other heading of that size. It is plain Markdown as GitHub reads it. So front matter is refused, and so are the directives that Starlight adds, such as `:::note` and `:name[text]{a=b}`; an id such as `oce:canon1` stays text. Two ways of writing keep a page readable on GitHub too:
+
+* **A link to another page or chapter** is the relative path of its Markdown file, with a heading if needed: `[Test it](sequence.md#check-both)`. The site turns it into the address, and refuses a file that is not on the site and a heading that is not in the page. `npm test` checks the headings in chapters.
+* **A link that leaves the site** is a whole address with `https://`.
+
+What changes with a release has a name, which the build replaces before it reads the Markdown:
+
+| Name | What the reader sees |
+| -- | -- |
+| `{{version}}`, `{{tag}}` | `0.14.0`, `v0.14.0` |
+| `{{commit}}` | The full commit of the release tag, which a reader gets when checking it out |
+| `{{file: path}}` | The address of a file on GitHub, at the commit in `pins.json`. For a link: `[the example]({{file: examples/run.rs}})` |
+| `{{include: path}}` | The content of a file, as a code block with the path as its title. It has to be a paragraph of its own. |
+
+A project's name in front takes the value of that project: `{{library.tag}}`. Its pin has to be in `pins.json`, even if it has no section here yet.
+
+* **Paths** start at the root of the project. The file has to be in Git there. A link in the checkout is followed only to another such file, so no path leads out of the project, into `.git` or to an ignored file.
+* **Code blocks stay as they are written**, because real examples have double braces too, a GitHub workflow for instance. The word `names` after the language, as in ` ```sh names `, turns the names on for one block.
+* **Elsewhere** a backslash writes the braces: `\{{version}}`.
+
+A code block can have three options after its language: `names`, a title as in `title="Cargo.toml"`, and lines to mark as in `{1,3-5}`, in their order. The program that draws the block has more, and some of them can keep it busy for ever, so they are refused. A block holds text and no elements. Its language is one of those in [`src/check.mjs`](../src/check.mjs). A new one is a word there, once its time is measured: some languages contain others, and drawing them takes far longer.
+
+The copy button of a shell block leaves out every line that starts with `#`, also inside a here-document, where it is no comment. So a page does not show a here-document with such a line.
+
+A page has at most 50,000 bytes, and the files that it includes have at most 100,000 characters together. Its tables have at most 5,000 cells, it has at most 10,000 elements, and no more than 50 of them stand in each other.
+
+The code of a page that gets colours has at most 5,000 characters, included files too. That is three times what the longest page needs today. A file without a known ending and a block of `txt` have no colours and do not count. The time to draw grows with the square of nested quotes. The slowest page that we found, made for that, takes 8 seconds, and one with ordinary code of that size less than one. Twice the characters took 29. What is left is a pull request with very many such pages. The time limit of the job, 20 minutes, stops that. Some code, such as thousands of `<` in one shell block, is too much for that program. The build stops then, and the message names the page but not the line.
+
+### HTML in a page
+
+A page can use HTML for what Markdown cannot say, such as a drawing or a key: `<kbd>S</kbd>`. The pages come from pull requests in other repositories, so the build trusts none of it. The lists in `src/markup.mjs` name the elements and attributes that a page can have, with their values, and everything else is refused:
+
+* **Text and tables:** the elements that Markdown makes itself, and others of that kind, such as `kbd`, `sub`, `details` and `figure`.
+* **Drawings:** `svg` with shapes and text. Its colours come from the site.
+* **Classes:** those that the site offers. `start` makes a button of a link, `paths` a row of cards, `label` a small heading; `wire`, `symbol` and `port` colour a drawing.
+
+So there are no scripts, no attributes that hold code, no frames, forms or styles, no `meta` and no `base`, and nothing that loads something. Images are refused too, until a page needs one. An address in a link starts with `https://` or leads to a page. An element that is opened has to be closed. Control characters and marks that turn the direction of the text are refused as well: in a command they would be copied with the rest, and nobody would see them. In code, so is every other character that is not shown, such as a space of no width. Prose can have those, because some languages and emoji need them.
+
+An `id` has letters, digits and `-`. A Markdown heading gets its own from its text, and can have any that the site does not use itself: `_top` and those that start with `starlight__` are refused.
+
+HTML in a page looks as it would on a page of this repository, where the site adds nothing to it either. So `<h2>` gets no address, no link and no place in the list of contents, and `<pre>` no frame. In a card, which is a link, that is what the page needs: a link cannot stand in a link.
+
+A parser that works like a browser's reads the rendered page, because a search in the source would miss capital letters, encoded characters and broken tags. It does so twice.
+
+1. **In the middle of Astro's own rendering**, in `src/check.mjs`. Astro reads the Markdown once. Before Starlight and Expressive Code add their parts, the check takes the result, reads it with the parser, checks it, and puts the checked tree in its place. What Markdown made goes back as elements. What the author wrote as HTML goes back as HTML, written out again from the checked tree. So what is checked is what is written, and Starlight and Expressive Code find what they find on any page. `tests/pages.mjs` compares whole pages with the same text on both sides, node by node. A check that read the Markdown for itself, with other settings, could see code where the site shows HTML. If the check did not run, or Astro read something else than the page, the build stops.
+2. **At the end**, on the HTML that a reader gets. The rules for an author still hold everywhere, except in the parts that the site adds: a code block's frame with its copy button, and the link beside a heading. They stand in elements with a class that the first check refuses to an author, and each has a short list of its own. A copy button can copy only lines that its block shows.
+
+A page has no part in how its mistakes are shown. The marks that lead to a line have a new random key for each page, and `src/mistakes.mjs` writes every message on one line, without control characters. GitHub would read a line that starts with `::` as a command, and `##[` anywhere in a line. Messages about the engine's chapters and its landing page take the same way. What does not: the output of the project's own programs, such as its documentation script and Cargo, and what the tests print when a chapter fails. A page shows at most 100 mistakes, and a long message loses its middle.
+
+### The engine and the library
+
+The engine's pages still stand here, under `src/content/docs/engine/`, with their order in `src/guide.mjs` and `src/chapters.mjs`. They move with [open-control-engine#1374](https://github.com/jscott3201/open-control-engine/issues/1374). Once the pinned commit has a `docs/site.json`, the site reads that instead.
 
 The library's pages are written by its own generator into a folder that is not tracked. The build runs it at the pinned commit, and it writes the same kind of list.
 
 ## Code that runs in the build
 
-A Markdown page runs nothing. Two builds do run code of a project, and a pull request can change that code: the library's generator, and the Rust reference, whose build can run build scripts and macros. So every build of a section follows these rules:
+A page runs nothing: it is Markdown, not MDX, so it has no components, imports or expressions. Two builds do run code of a project, and a pull request can change that code: the library's generator, and the Rust reference, whose build can run build scripts and macros. So every build of a section follows these rules:
 
 * For a pull request it runs on the plain `pull_request` event, never on `pull_request_target`.
 * Its token can only read, and it gets no secrets.
