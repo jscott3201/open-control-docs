@@ -12,6 +12,7 @@ import starlight from '@astrojs/starlight';
 import { build, sync } from 'astro';
 import { load } from 'cheerio';
 import { markdownToHtml } from 'satteri';
+import { checkReferences } from '../src/api.mjs';
 import { readList, sidebarOf } from '../src/list.mjs';
 import { unseen } from '../src/mistakes.mjs';
 import { readText } from '../src/names.mjs';
@@ -39,7 +40,8 @@ function release(name, files) {
   const identity = ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'tag.gpgsign=false'];
   git(root, ...identity, 'commit', '--quiet', '--message', 'release');
   git(root, ...identity, 'tag', '--annotate', 'v1.2.3', '--message', 'release');
-  return { name, root, repository: `https://github.com/owner/${name}`, tag: 'v1.2.3', commit: git(root, 'rev-parse', 'HEAD'), local: undefined };
+  const commit = git(root, 'rev-parse', 'HEAD');
+  return { name, root, repository: `https://github.com/owner/${name}`, tag: 'v1.2.3', commit, checkout: commit, trial: false, local: undefined };
 }
 
 const pages = [
@@ -142,7 +144,7 @@ const run = '//! ```\n//! {{version}} <script>alert(1)</script>\n//! ````\nfn ma
 
 const source = release('sample', {
   'docs/site.json': JSON.stringify(listed), 'docs/guide/README.md': startPage,
-  'docs/guide/first.md': accepted, 'docs/guide/second.md': '# Second&#10;page\n\n## A place\n\n[First](first.md)\n\n## The `oce_api` crate\n', 'docs/guide/code.md': `# Code\n\n${blocks}`, 'docs/guide/forms.md': forms,
+  'docs/guide/first.md': accepted, 'docs/guide/second.md': '# Second&#10;page\n\n## A place\n\n[First](first.md) and [a method]({{api: oce_api/struct.Engine.html#method.load_cxf}})\n\n## The `oce_api` crate\n', 'docs/guide/code.md': `# Code\n\n${blocks}`, 'docs/guide/forms.md': forms,
   'docs/README.md': '# Chapters\n', 'docs/design.md': '# Design\n', 'docs/old/note.md': '# Note\n', 'docs/picture.svg': picture,
   'docs/data.json': '{}\n', 'docs/draft.md': '# Draft\n',
   '.gitignore': 'secret.txt\n', 'src/run.rs': run, 'src/bytes.bin': new Uint8Array([0xff, 0xfe, 0]), 'src/delete.sh': 'echo a\u007frm b\n',
@@ -156,7 +158,9 @@ for (const [link, target] of [['link-out.txt', '../outside.txt'], ['link-in.rs',
 // Another repository inside of this one, which is a folder in Git's list of files.
 mkdirSync(join(source.root, 'module'));
 git(source.root, 'update-index', '--add', '--cacheinfo', `160000,${source.commit},module`);
-const project = projectOf(source);
+const reference = '/open-control-docs/sample/api/';
+/** @type {import('../src/sources.mjs').Project} */
+const project = { ...projectOf(source), reference };
 const other = projectOf(others);
 const list = readList(project);
 /** @type {import('../src/pages.mjs').Guide} */
@@ -171,7 +175,8 @@ import { docsSchema } from '@astrojs/starlight/schema';
 import { projectPages } from '../../../src/pages.mjs';
 import { readList } from '../../../src/list.mjs';
 import { projectOf } from '../../../src/sources.mjs';
-const [project, other] = ${JSON.stringify([source, others])}.map(projectOf);
+const [plain, other] = ${JSON.stringify([source, others])}.map(projectOf);
+const project = { ...plain, reference: '${reference}' };
 const guide = { origin: 'https://docs.example', site: '/open-control-docs/', section: 'sample/', project, projects: new Map([['sample', project], ['other', other]]), list: readList(project) };
 export const collections = { docs: defineCollection({ loader: projectPages(docsLoader(), guide), schema: docsSchema({ extend: z.object({ layout: z.enum(['start']).optional() }) }) }) };
 `);
@@ -253,10 +258,13 @@ try {
     'The check of a page works inside the Markdown processor of Astro. Set satteri in package.json to the version that Astro uses');
 
   check('Names', [
-    ['only the known ones', '{{version}} {{ tag }} {{commit}}', ['{{verison}}', '{{Version}}', '{{}}', '{{version: x}}', '{{file}}', '`{{nope}}`', '{{constructor}}'], /unknown name/],
+    ['only the known ones', '{{version}} {{ tag }} {{commit}}', ['{{verison}}', '{{Version}}', '{{}}', '{{version: x}}', '{{file}}', '{{api}}', '`{{nope}}`', '{{constructor}}'], /unknown name/],
     ['only of known projects', '{{sample.tag}} {{other.version}}', ['{{missing.tag}}', '{{__proto__.tag}}', '{{other.nope}}'], /unknown name/],
     ['closed in the same line', 'a \\{{ b', ['{{', 'a {{version b', '{{version\n}}'], /\{\{ without \}\}/],
     ['a file of the project', '[x]({{file: src/run.rs}}) [y]({{file: link-in.rs}})', ['{{file: src/missing.rs}}', '{{file: Src/run.rs}}', '{{file: src}}', '{{file: secret.txt}}', '{{include: src/a"b.rs}}'], /has no file/],
+    ['a page of the Rust reference', '[x]({{api: oce_api/struct.Engine.html#method.io}}) [y]({{api: oce_api/index.html}})', ['{{api: oce_api}}', '{{api: oce_api/}}', '{{api: /oce_api/index.html}}', '{{api: ../index.html}}', '{{api: oce_api/../../index.html}}',
+      '{{api: ./index.html}}', '{{api: oce_api//index.html}}', '{{api: oce_api/index.html#}}', '{{api: oce_api/index.html#a#b}}', '{{api: oce_api/index.html?x}}', '{{api: https://example.org/index.html}}', '{{api: oce_api/%69ndex.html}}'], /has to name a page of the Rust reference/],
+    ['only of a project with a Rust reference', '{{sample.api: oce_api/index.html}}', ['{{other.api: oce_api/index.html}}'], /the project other has no Rust reference on the site/],
     ['no path that leads out', '{{file: src/run.rs}}', ['{{file: ../outside.txt}}', '{{file: src/../../outside.txt}}', '{{file: /etc/passwd}}', '{{file: ./src/run.rs}}', '{{file: %2e%2e/outside.txt}}', '{{include: ../outside.txt}}', '{{include: .git/config}}'], /has no file/],
     ['no link that leads out', '{{include: link-in.rs}}', ['{{include: link-out.txt}}', '{{file: link-out.txt}}', '{{include: link-git}}', '{{include: link-secret}}', '{{include: link-nowhere}}', '{{include: link-folder}}', '{{file: module}}'], /is a link that does not lead to a file/],
     ['an include alone in its paragraph', '{{include: src/run.rs}}', ['See {{include: src/run.rs}}', '- {{include: src/run.rs}}', '> {{include: src/run.rs}}', '<div>\n{{include: src/run.rs}}\n</div>', ' {{include: src/run.rs}}'], /a paragraph of its own/],
@@ -320,6 +328,7 @@ try {
     ['a page of this site only by its file', '[x](second.md) [y](../README.md) [z](./second.md#a-place)', ['[x](https://docs.example/open-control-docs/sample/)', '[x](https://DOCS.example/open-control-docs)', '[x](https://docs.example/%6fpen-control-docs/)', '[x](https://docs.example//open-control-docs/)',
       '[x](https://docs.example./open-control-docs/)', '[x](https://%64ocs.example/open-control-docs/)', '[x](https://docs.example:443/open-control-docs/)', '[x](https://docs.example/a/../open-control-docs/)'], /leads to this site/],
     ['no dead link', '[x](%73econd.md)', ['[x](missing.md)', '[x](second)', '[x](/docs/guide/second.md)', '[x](/second.md)', '[x](../../../outside.txt)', '[x](../draft.md)', '[x](%zz.md)', '[x]()', '[x](second.md?x)', '[x](../../src)', '[x](second.md#nope)', '[x](#nope)'], /leads to|names no file|no valid address/],
+    ['a place in the Rust reference only by its name', '[x]({{api: oce_api/index.html#x}})', ['[x](/open-control-docs/sample/api/oce_api/index.html)', '[x](../../api/oce_api/index.html)', '[x]({{api: oce_api/index.html}}#x)'], /leads to no file|the heading of the link ".*#x" has to stand in the braces/],
     ['a file that is not on the site by its name', '[x]({{file: src/run.rs}})', ['[x](../../src/run.rs)', '[x](../site.json)'], /Write \{\{file: (?:src\/run\.rs|docs\/site\.json)\}\}/],
   ]);
 
@@ -388,6 +397,8 @@ try {
     ['a character that an address would escape', data => { data.unpublished.push('a b.md'); }, /has a character other than/],
     ['a listed file that is missing', () => undefined, /docs\/guide\/second\.md is missing/, withoutFile('docs/guide/second.md')],
     ['a file that is not listed', data => { data.unpublished = []; }, /not on the list: docs\/draft\.md/],
+    ['a file that tells Git how to write the others', data => { data.unpublished.push('.gitattributes'); }, /^sample: docs\/\.gitattributes: docs\/ cannot have a file of this name$/, { ...project, files: new Set([...project.files, 'docs/.gitattributes']) }],
+    ['the same in a folder and in capitals', data => { data.unpublished.push('guide/.GitAttributes'); }, /^sample: docs\/guide\/\.GitAttributes: docs\/ cannot have/, { ...project, files: new Set([...project.files, 'docs/guide/.GitAttributes']) }],
     ['a link in place of a page', data => { data.pages[0].file = 'link.md'; data.unpublished.push('guide/README.md'); }, /has to be a file, not a link/, { ...project, files: new Set([...project.files, 'docs/link.md']) }],
     ['a page that is not Markdown', data => { data.pages[0].file = 'data.json'; }, /has to end in \.md/],
     ['a file of a kind that runs', data => { data.files.push('page.html'); }, /has to end in/, { ...project, files: new Set([...project.files, 'docs/page.html']) }],
@@ -415,6 +426,9 @@ try {
     assert.deepEqual([/** @type {Error} */ (error).message.search(unseen), /** @type {Error} */ (error).cause, /** @type {Error} */ (error).name], [-1, undefined, 'Error'], name);
     return true;
   });
+  writeFileSync(listPath, JSON.stringify({ ...listed, unpublished: [...listed.unpublished, 'x.gitattributes'] }));
+  write(join(project.root, 'docs/x.gitattributes'), '');
+  assert.doesNotThrow(() => readList({ ...project, files: new Set([...project.files, 'src/.gitattributes', 'docs/x.gitattributes']) }), 'Another name, and a file outside the folder');
   symlinkSync('guide/first.md', join(project.root, 'docs/link.md'));
   for (const extra of ['docs/page.html', 'docs/index.md']) write(join(project.root, extra), '');
   for (const [name, change, message, changed = project] of lists) {
@@ -486,6 +500,25 @@ try {
   await assert.rejects(loadPages('unified'), /can only be checked in Sätteri/);
   console.log('Finished pages: checked once more, with the parts of the site only in their places; no page without the first check');
 
+  // The reference comes after the pages, so what they name in it is checked at the end.
+  const crates = join(scratch, 'reference');
+  write(join(crates, 'oce_api/struct.Engine.html'), '<!DOCTYPE html><html><head><title>x</title></head><body><section id="method.load_cxf">load_cxf</section></body></html>');
+  checkReferences(guide, crates);
+  const named = `# Title
+
+{{include: src/run.rs}}
+
+[x]({{api: oce_api/struct.Engine.html}}) [x]({{api: oce_api/struct.Engine.html#method.load_cxf}}) [x]({{sample.api: oce_api/struct.Engine.html#method.load}})
+
+[x]({{api: oce_api/struct.engine.html}}) \`{{api: oce_api/struct.Missing.html#x}}\`
+`;
+  write(join(project.root, 'docs/guide/named.md'), named);
+  assert.throws(() => checkReferences({ ...guide, list: { ...list, pages: [{ file: 'docs/guide/named.md', address: '/', description: 'x' }] } }, crates), { message: `Pages that name something that is not in the Rust reference:
+sample: docs/guide/named.md:5: the page oce_api/struct.Engine.html of the Rust reference has no heading #method.load
+sample: docs/guide/named.md:7: the Rust reference has no page oce_api/struct.engine.html
+sample: docs/guide/named.md:7: the Rust reference has no page oce_api/struct.Missing.html` });
+  console.log('Rust reference: a page and a heading that are there; a missing page, other capitals and a missing heading refused, with their lines');
+
   // And a real site, built from the accepted examples.
   git(project.root, 'clean', '--quiet', '--force', 'docs');
   await build(siteConfig(list));
@@ -553,6 +586,7 @@ try {
   assert.throws(() => built('old'), /ENOENT/);
   assert.equal(built('more/second')('h1').text(), 'Second page');
   assert.equal(built('more/second')('h2#the-oce_api-crate').text(), 'The oce_api crate');
+  assert.equal(built('more/second')('main a:contains("a method")').attr('href'), `${reference}oce_api/struct.Engine.html#method.load_cxf`);
   assert.doesNotMatch(readFileSync(join(siteRoot, 'dist/sample/start/first/index.html'), 'utf8'), /comment of an author/i);
   // A directive is refused in a page of the project, and still works in one of this repository.
   assert.equal(load(readFileSync(join(siteRoot, 'dist/index.html'), 'utf8'))('main aside.starlight-aside').length, 1);

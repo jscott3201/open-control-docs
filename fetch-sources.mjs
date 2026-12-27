@@ -1,14 +1,15 @@
-// Fetch each project at the commit that pins.json names: that commit alone, without its history.
+// Fetch each project at the commit that pins.json names. If that is a later one than the release, its
+// history since then comes with it, and that of the branch for corrections.
 // A checkout that is already there is only checked, so a second run needs no network.
 import { existsSync, mkdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { git, gitOutside } from './src/processes.mjs';
-import { commitOf, requireOwnFolder, requirePinned, requireRelease, sources } from './src/sources.mjs';
+import { branchOf, branchRef, commitOf, requireOwnFolder, requirePinned, requireRelease, sources } from './src/sources.mjs';
 
 /** @typedef {import('./src/sources.mjs').Source} Source */
 
 /** Why Git did not fetch the pin. @param {Source} source */
-function refusal({ root, repository, tag, commit }) {
+function refusal({ root, repository, tag, checkout, trial }) {
   const where = relative('.', root);
   try {
     const here = git(root, 'rev-parse', '--verify', '--quiet', `refs/tags/${tag}`);
@@ -17,13 +18,27 @@ function refusal({ root, repository, tag, commit }) {
       return `The tag ${tag} was moved: it is ${here} in ${where} and ${there} in ${repository}. `
         + `Git does not overwrite it. Find out why it moved before you delete ${where}.`;
     }
+    if (commitOf(root, checkout)) {
+      return `${repository} gave no history from the tag ${tag} to the commit ${checkout}. `
+        + `That has to be a later one${trial ? '' : `, on the branch ${branchOf(tag)}`}`;
+    }
   } catch { /* No such tag here, or no answer from there. */ }
-  return `${repository} did not give the tag ${tag} and the commit ${commit} that pins.json names`;
+  return `${repository} did not give the tag ${tag} and the commit ${checkout}`;
+}
+
+/** Is everything here that the check of a pin needs? @param {Source} source */
+function hasRelease(source) {
+  try {
+    requireRelease(source.root, source);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** @param {Source} source */
 export function fetchSource(source) {
-  const { local, root, repository, tag, commit } = source;
+  const { local, root, repository, tag, commit, checkout, trial } = source;
   if (local) return requirePinned(source);
   requireOwnFolder(root);
   if (!existsSync(join(root, '.git'))) {
@@ -36,16 +51,20 @@ export function fetchSource(source) {
     const where = relative('.', root);
     throw Error(`${where}/.git is damaged. Delete ${where} and run: npm run sources`, { cause });
   }
-  if (commitOf(root, 'HEAD') !== commit || !commitOf(root, `refs/tags/${tag}`)) {
+  if (commitOf(root, 'HEAD') !== checkout || !hasRelease(source)) {
     const release = `refs/tags/${tag}:refs/tags/${tag}`;
     try {
-      git(root, 'fetch', '--quiet', '--depth=1', '--no-tags', repository, release, commit);
+      git(root, 'fetch', '--quiet', '--depth=1', '--no-tags', repository, release, checkout);
+      if (checkout !== commit) {
+        const branch = trial ? [] : [`+refs/heads/${branchOf(tag)}:${branchRef(tag)}`];
+        git(root, 'fetch', '--quiet', '--no-tags', `--shallow-exclude=refs/tags/${tag}`, repository, checkout, ...branch);
+      }
     } catch (cause) {
       throw Error(refusal(source), { cause });
     }
     requireRelease(root, source);
     // Git refuses this step if it would overwrite a changed file.
-    git(root, 'checkout', '--quiet', '--detach', commit);
+    git(root, 'checkout', '--quiet', '--detach', checkout);
   }
   requirePinned(source);
 }
@@ -53,6 +72,7 @@ export function fetchSource(source) {
 if (import.meta.main) {
   for (const source of sources) {
     fetchSource(source);
-    console.log(`${source.name}: ${source.tag}, commit ${source.commit}, clean`);
+    const { name, tag, commit, checkout, trial } = source;
+    console.log(`${name}: ${tag}, commit ${commit}, ${checkout === commit ? '' : `${trial ? 'TRIAL of the texts' : 'texts'} of ${checkout}, `}clean`);
   }
 }

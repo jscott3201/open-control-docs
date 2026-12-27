@@ -49,13 +49,13 @@ A chapter then stands at an address such as `/open-control-docs/engine/reference
 
 ## Move the pin to a new release
 
-`pins.json` names a release tag and its full commit. This prints the commit of a tag:
+`pins.json` names a release tag and its full commit. Corrected texts of a release have a field of their own, which [How the site is built](docs/how-the-site-is-built.md#pins) describes. This prints the commit of a tag:
 
 ```sh
 git ls-remote https://github.com/jscott3201/open-control-engine 'refs/tags/v0.14.0^{}'
 ```
 
-1. Change both values, and run `npm run sources`.
+1. Change both values, take out `texts` if it is there, and run `npm run sources`.
 2. Review what the guide says about versions: `src/cited.mjs`, and the pages in `src/content/docs/engine/`.
 3. Give each new chapter of the engine a place in `src/chapters.mjs`. A design note that is not for readers goes into `src/drafts.json`. The build stops until every file under the engine's `docs/` is in one of the two.
 4. Run `npm run verify` and `npm run commands`.

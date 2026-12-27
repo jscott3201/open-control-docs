@@ -5,7 +5,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSy
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { builder, requireProductionInputs } from './assemble.mjs';
-import { base, libraryPin, release, revision, section, upgradeFrom, version } from './src/guide.mjs';
+import { checkReferences } from './src/api.mjs';
+import { base, guide, libraryPin, release, revision, section, upgradeFrom, version } from './src/guide.mjs';
 import { edition } from './src/identity.mjs';
 import { toolEnvironment } from './src/processes.mjs';
 import { engine, sources } from './src/sources.mjs';
@@ -85,7 +86,7 @@ export function identity() {
   for (const tool of [rustdoc, rustc]) assert.equal(tool.split(' ')[1], pin);
   return {
     ...edition, builder, base, libraryPin, upgradeFrom,
-    pins: Object.fromEntries(sources.map(({ name, tag, commit }) => [name, { tag, commit }])),
+    pins: Object.fromEntries(sources.map(({ name, tag, commit, texts }) => [name, { tag, commit, ...texts && { texts } }])),
     astro: JSON.parse(readFileSync('node_modules/astro/package.json', 'utf8')).version,
     starlight: JSON.parse(readFileSync('node_modules/@astrojs/starlight/package.json', 'utf8')).version,
     rustdoc, rustc, cargo: run('cargo', '--version'), node: process.version,
@@ -203,6 +204,7 @@ export function publicApi() {
       const build = identity();
       assert(existsSync(join(out, 'pagefind/pagefind.js')), 'Index the guide before adding rustdoc');
       buildRustdoc(out, process.env);
+      if (guide) checkReferences(guide, join(out, api));
       const sha256 = outputs(out);
       requireProductionInputs();
       writeFileSync(join(out, manifest), JSON.stringify({ build, sha256 }, null, 2) + '\n', { flag: 'wx' });

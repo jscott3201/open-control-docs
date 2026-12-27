@@ -43,6 +43,9 @@ const escape = 'To write braces, put a backslash before them';
 /** Does a code block carry the word `names` after its language? @param {string|null|undefined} meta */
 const named = meta => /(?:^|\s)names(?:\s|$)/.test((meta ?? '').replace(/"[^"]*"|'[^']*'/g, '""'));
 
+/** A page of the Rust reference with one of its headings, as rustdoc names them. */
+const referencePage = /^((?:\w+\/)*[\w.-]+\.html)(?:#([\w.-]+))?$/;
+
 /** Find out where names count. A mistake here cannot let anything through: src/check.mjs reads the
  * page when the names are replaced. @param {string} text */
 function structure(text) {
@@ -64,7 +67,9 @@ function structure(text) {
   return { literal, alone };
 }
 
-/** Replace the names of a page. `lineOf` gives the line of the page for each line of the result.
+/** Replace the names of a page. `lineOf` gives the line of the page for each line of the result, and
+ * `references` are the places in the Rust reference that the page names. The build makes that later,
+ * so src/api.mjs checks them.
  * @param {string} source @param {Project} own The project of the page.
  * @param {Map<string, Project>} projects Those that a page can name.
  * @param {(line: number, message: string) => void} report */
@@ -75,17 +80,27 @@ export function replaceNames(source, own, projects, report) {
   const result = [];
   /** @type {number[]} */
   const lineOf = [];
+  /** @type {{ line: number, address: string, page: string, id: string|undefined }[]} */
+  const references = [];
 
-  /** @param {string} inner What stands between the braces. @param {boolean} whole Nothing else is in the paragraph. */
-  const replace = (inner, whole) => {
-    const [, other, kind, path] = /^\s*(?:([a-z][a-z0-9]*)\.)?(version|tag|commit|(?:file|include)(?=:))(?::\s*(\S+))?\s*$/.exec(inner) ?? [];
+  /** @param {string} inner What stands between the braces. @param {boolean} whole Nothing else is in the paragraph. @param {number} line */
+  const replace = (inner, whole, line) => {
+    const [, other, kind, path] = /^\s*(?:([a-z][a-z0-9]*)\.)?(version|tag|commit|(?:api|file|include)(?=:))(?::\s*(\S+))?\s*$/.exec(inner) ?? [];
     const project = other ? projects.get(other) : own;
-    const takesPath = kind === 'file' || kind === 'include';
+    const takesPath = kind === 'api' || kind === 'file' || kind === 'include';
     if (!kind || !project || takesPath !== !!path) {
-      throw Error(`unknown name {{${inner}}}. There are version, tag, commit, file: path and include: path, alone or with a project `
+      throw Error(`unknown name {{${inner}}}. There are version, tag, commit, api: path, file: path and include: path, alone or with a project `
         + `and a dot in front (${[...projects.keys()].join(', ')}). ${escape}`);
     }
     if (kind === 'version' || kind === 'tag' || kind === 'commit') return project[kind];
+    if (kind === 'api') {
+      if (!project.reference) throw Error(`the project ${project.name} has no Rust reference on the site`);
+      const [, page, id] = referencePage.exec(path) ?? [];
+      if (!page) throw Error(`{{${inner}}} has to name a page of the Rust reference, such as oce_api/index.html`);
+      const address = project.reference + path;
+      references.push({ line, address, page, id });
+      return address;
+    }
     const file = findFile(project, path);
     if (kind === 'file') return `${project.repository}/blob/${project.pinned}/${path}`;
     if (!whole) throw Error(`{{${inner}}} has to be a paragraph of its own, from the start of the line`);
@@ -104,7 +119,7 @@ export function replaceNames(source, own, projects, report) {
       if (found.startsWith('\\')) return '{{';
       try {
         if (inner === undefined) throw Error(`{{ without }} in the same line. ${escape}`);
-        return replace(inner, alone.has(number) && found === line.trimEnd());
+        return replace(inner, alone.has(number) && found === line.trimEnd(), number);
       } catch (error) {
         report(number, /** @type {Error} */ (error).message);
         // As an address, it is no second mistake in a link.
@@ -116,5 +131,5 @@ export function replaceNames(source, own, projects, report) {
       lineOf.push(number);
     }
   });
-  return { text: result.join('\n'), lineOf };
+  return { text: result.join('\n'), lineOf, references };
 }

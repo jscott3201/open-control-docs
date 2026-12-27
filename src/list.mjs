@@ -45,6 +45,9 @@ function parseList(text) {
 /** @param {Project} project @returns {List} */
 export function readList(project) {
   const missing = new Set([...project.files].filter(file => file.startsWith(folder) && file !== listFile));
+  // Git reads such a file when it writes the others, and could write other texts than the commit has. On
+  // some machines it finds the file by any capitals.
+  for (const file of missing) ensure(!/\/\.gitattributes$/i.test(file), `${project.name}: ${file}: ${folder} cannot have a file of this name`);
   /** @type {Set<string>} */
   const taken = new Set();
   /** @type {Map<string, string>} */
@@ -141,6 +144,9 @@ export function readList(project) {
   require(!missing.size, 'the list', `these files are in ${folder} and not on the list: ${[...missing].join(', ')}`);
   return { pages, groups, chapters, archive, files, unpublished, addresses };
 }
+
+/** Every page, in the order of the list. @param {List} list */
+export const pagesOf = ({ pages, groups }) => [...pages, ...groups.flatMap(group => group.pages)];
 
 /** The left column of a section. @param {List} list @param {string} section @param {string} release The label of the group that has none. */
 export const sidebarOf = ({ groups }, section, release) => groups.map(({ label = release, pages }) => ({

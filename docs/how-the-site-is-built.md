@@ -19,12 +19,38 @@ A change of code and of its text stays one pull request in the project. Nothing 
 
 ## Pins
 
-`pins.json` names, for each project, a release tag and a commit. The commit is the tag's own, or one that adds documentation to it and nothing else. The build fetches exactly these commits, checks that each checkout is clean, and refuses a commit that changes any other path. The list of paths that count as documentation stands here, once for each project.
+`pins.json` names, for each project, a release tag and its commit. If texts of that release were corrected later, the field `texts` names the later commit that has them:
 
-A correction to the texts of a released version is a branch in the project that starts at the tag, named `site/v0.14.0` for example. The pin then names its last commit.
+```json
+"engine": {
+  "repository": "https://github.com/jscott3201/open-control-engine",
+  "tag": "v0.14.0",
+  "commit": "the commit of the tag",
+  "texts": "a later commit that corrects texts"
+}
+```
+
+The build fetches exactly these commits, with the history since the release, and checks that each checkout is clean. The commit in `texts` has to pass five checks, and `src/sources.mjs` makes them:
+
+* **It comes after the release.** The tag is in its history. A commit beside the release is refused, even with the same files.
+* **It is on the branch for corrections**, `site/v0.14.0` for that release: in its history, not only at its end. Nothing protects a commit that is not merged, and it can be gone one day.
+* **It differs from the release only in the project's folder for texts.** That is `docs/` for the engine. What counts is the difference between the two commits, so a merge is refused if it brings in anything else. A file that is renamed into the folder or out of it is refused, because it is gone or new outside. A project that is not named there cannot have the field `texts`.
+* **What differs is a plain file, before and after.** A program, a link or another repository in place of a text is refused.
+* **It has the list `docs/site.json`.** The list is what has every page and every drawing checked.
+
+So the code is always the release's own: the commands that a reader follows, and the Rust reference.
+
+A correction to the texts of a released version is a pull request into that branch, which starts at the tag. After the merge, `texts` names the commit that the branch has then.
 
 * **The branch stays, and it is protected** against deletion and against force pushes. The site can only be built again while the commit exists.
-* **Each correction also goes into `development`.** Otherwise the next release loses it. The pull request that corrects the branch says where the same change went.
+* **Each correction also goes into `development`**, in a pull request of its own, and the two link each other. Otherwise the next release loses it. If `development` does not need it, the pull request says why.
+* **Before the merge**, a trial build shows that the site takes the correction. The commit has to be pushed, and `pins.json` stays as it is:
+
+  ```sh
+  DOCS_TRIAL_ENGINE=<full commit> npm run build
+  ```
+
+  The first lines of the output say `TRIAL` and name the commit. Every check but the one for the branch holds in a trial too. `npm test` and `npm run preview` need the same variable in front, or they refuse the site that was built. CI refuses the variable.
 
 A project can have a pin before it has a section here. Then pages of the other projects can use its names, and nothing else is taken from it.
 
@@ -72,7 +98,7 @@ Two things, both in its folder `docs/`: a list, `docs/site.json`, and the pages,
 
 `label` and `description` are text: no Markdown and no names. The title of a page is its first line.
 
-Every file in `docs/` stands in the list once. The build refuses a file that is missing in the folder or in the list, a file, an address or a field that is there twice, a path that leads out of `docs/`, a link in place of a file, and any field that is not in this table.
+Every file in `docs/` stands in the list once. A file named `.gitattributes` cannot stand there at all: Git reads it when it writes the other files, so the texts could differ from the commit. The build refuses a file that is missing in the folder or in the list, a file, an address or a field that is there twice, a path that leads out of `docs/`, a link in place of a file, and any field that is not in this table.
 
 ### A page
 
@@ -87,12 +113,14 @@ What changes with a release has a name, which the build replaces before it reads
 | -- | -- |
 | `{{version}}`, `{{tag}}` | `0.14.0`, `v0.14.0` |
 | `{{commit}}` | The full commit of the release tag, which a reader gets when checking it out |
-| `{{file: path}}` | The address of a file on GitHub, at the commit in `pins.json`. For a link: `[the example]({{file: examples/run.rs}})` |
+| `{{api: path}}` | The address of a page in the Rust reference of the project's section, with a heading if needed. For a link: `[prepare a frame]({{api: oce_api/struct.Engine.html#method.prepare_frame}})` |
+| `{{file: path}}` | The address of a file on GitHub, at the commit that the texts come from. For a link: `[the example]({{file: examples/run.rs}})` |
 | `{{include: path}}` | The content of a file, as a code block with the path as its title. It has to be a paragraph of its own. |
 
 A project's name in front takes the value of that project: `{{library.tag}}`. Its pin has to be in `pins.json`, even if it has no section here yet.
 
-* **Paths** start at the root of the project. The file has to be in Git there. A link in the checkout is followed only to another such file, so no path leads out of the project, into `.git` or to an ignored file.
+* **A page of the Rust reference** has the path that rustdoc gives it, from the crate on. The build makes the reference after the pages, and then checks each path and heading that they name. `npm run dev` makes none, so it checks nothing there.
+* **Paths of files** start at the root of the project. The file has to be in Git there. A link in the checkout is followed only to another such file, so no path leads out of the project, into `.git` or to an ignored file.
 * **Code blocks stay as they are written**, because real examples have double braces too, a GitHub workflow for instance. The word `names` after the language, as in ` ```sh names `, turns the names on for one block.
 * **Elsewhere** a backslash writes the braces: `\{{version}}`.
 
@@ -143,7 +171,7 @@ A page runs nothing: it is Markdown, not MDX, so it has no components, imports o
 
 Each section has its own left column, set for each page by Starlight's route data hook. The search covers the whole site and can be narrowed to a section. Every page names the version of its section, and the footer names the documentation release.
 
-The Rust reference is built from the engine's tag, never from a documentation commit, and stands under `/engine/api/`.
+The Rust reference is built from the engine's checkout, whose code is that of the release tag even if the texts are from a later commit. It stands under `/engine/api/`.
 
 Design notes are not part of the site. They stay in their project, and a page may link to one as background.
 

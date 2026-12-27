@@ -13,7 +13,7 @@ if (!engine.local) assert.equal(`v${version}`, engine.tag, 'The tag in pins.json
 export const edition = {
   version, tag: engine.tag,
   // A local checkout for editing can be anywhere, also on commits without a release.
-  revision: engine.local ? git(engine.root, 'rev-parse', 'HEAD') : engine.commit,
+  revision: engine.local ? git(engine.root, 'rev-parse', 'HEAD') : engine.checkout,
   release: `Engine ${version}`,
   checkout: `refs/tags/${engine.tag}`,
   dependency: `tag = "${engine.tag}"`,
