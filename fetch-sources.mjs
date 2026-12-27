@@ -73,6 +73,6 @@ if (import.meta.main) {
   for (const source of sources) {
     fetchSource(source);
     const { name, tag, commit, checkout, trial } = source;
-    console.log(`${name}: ${tag}, commit ${commit}, ${checkout === commit ? '' : `${trial ? 'TRIAL of the texts' : 'texts'} of ${checkout}, `}clean`);
+    console.log(`${name}: ${tag}, commit ${commit}, ${trial ? `TRIAL of the texts of ${checkout}, ` : checkout === commit ? '' : `texts of ${checkout}, `}clean`);
   }
 }

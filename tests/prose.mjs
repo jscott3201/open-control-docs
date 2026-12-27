@@ -9,7 +9,6 @@ const { tag, commit } = pins.engine;
 const version = tag.slice(1);
 const checkout = 'the annotated release tag.';
 const target = `Engine ${version}, commit`;
-const label = `Engine ${version} · ${commit}`;
 
 /** @param {string} install @param {string} scope */
 function verify(install, scope) {
@@ -20,8 +19,6 @@ function verify(install, scope) {
   assert(text.includes(`Expect oce ${version}.`), 'Wrong CLI version');
   const limits = load(scope);
   assert(limits('main').text().replace(/\s+/g, ' ').includes(`These guides target ${target} ${commit}.`), 'Wrong scope target');
-  assert.equal(limits('.print-identity').text().trim(), label, 'Wrong scope label');
-  assert.equal(limits('.guide-end a[href$="/explore/scope/"]').text(), label, 'Wrong scope footer');
 }
 
 /** @param {string} root */
@@ -40,11 +37,5 @@ export function checkProse(root) {
   assert.throws(() => verify(install.replaceAll(commit, 'wrong'), scope), /Wrong expected SHA/);
   assert.throws(() => verify(install.replace(`oce ${version}`, 'oce wrong'), scope), /Wrong CLI version/);
   assert.throws(() => verify(install, scope.replace(`Engine ${version}</strong>, commit`, 'another target')), /Wrong scope target/);
-  const print = load(scope);
-  print('.print-identity').text('wrong');
-  assert.throws(() => verify(install, print.html()), /Wrong scope label/);
-  const footer = load(scope);
-  footer('.guide-end a[href$="/explore/scope/"]').text('wrong');
-  assert.throws(() => verify(install, footer.html()), /Wrong scope footer/);
-  console.log(`Rendered ${label}: CLI version, checkout prose, scope and mismatch controls passed`);
+  console.log(`${target} ${commit}: CLI version, checkout prose, scope and mismatch controls passed`);
 }

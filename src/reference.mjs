@@ -4,8 +4,8 @@ import { dirname, join, normalize } from 'node:path/posix';
 import { load } from 'cheerio';
 import MarkdownIt from 'markdown-it';
 import { assets, chapters, drafts } from './chapters.mjs';
-import { base, guide, quickstart, repository, revision } from './guide.mjs';
-import { ensure } from './mistakes.mjs';
+import { base, guide, pinned, quickstart, repository } from './guide.mjs';
+import { ensure, firstOf } from './mistakes.mjs';
 import { toolEnvironment } from './processes.mjs';
 import { engine } from './sources.mjs';
 import { probe } from '../tests/literals.mjs';
@@ -94,7 +94,7 @@ export function checkManifest(paths) {
   /** @param {string[]} list @param {string} path */
   const count = (list, path) => list.filter(entry => entry === path).length;
   const wrong = [...new Set([...paths, ...registered])].filter(path => count(paths, path) !== count(registered, path));
-  ensure(!wrong.length, `The engine's documentation and the lists here differ: ${wrong.join(', ')}`);
+  ensure(!wrong.length, `The engine's documentation and the lists here differ: ${firstOf(wrong)}`);
   ensure(new Set(chapters.map(c => c.path)).size === chapters.length, 'Two chapters have one address');
 }
 
@@ -112,7 +112,7 @@ print(json.dumps({
     'links': [stage.repository_link(root, stage.PurePosixPath(file), href, sys.argv[1])
               for file, href in json.load(sys.stdin)]
 }))
-`, revision], { cwd: engine.root, env: toolEnvironment(), input: JSON.stringify(links), encoding: 'utf8' });
+`, pinned], { cwd: engine.root, env: toolEnvironment(), input: JSON.stringify(links), encoding: 'utf8' });
   /** @type {{files:string[],links:string[]}} */
   const data = JSON.parse(result);
   checkManifest(data.files);

@@ -1,13 +1,16 @@
 ---
 import Footer from '@astrojs/starlight/components/Footer.astro';
 import ThemeSelect from '@astrojs/starlight/components/ThemeSelect.astro';
-import { base, release, revision } from './guide.mjs';
+import { base } from './guide.mjs';
+import { edition, statements } from './identity.mjs';
+const [version, ...others] = statements(edition, import.meta.env.DEV);
 ---
 <Footer />
 <div class="guide-end">
   <a href={base}>Guide home</a>
   <a href={`${base}toc.html`}>Engineering contents</a>
-  <a href={`${base}explore/scope/`}>{import.meta.env.DEV ? 'Local edits based on' : `${release} ·`} {revision}</a>
+  <a href={`${base}explore/scope/`}>{version}</a>
+  {others.map(text => <span>{text}</span>)}
   <div class="mobile-theme"><ThemeSelect /></div>
 </div>
 <script>

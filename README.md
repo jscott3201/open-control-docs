@@ -65,6 +65,7 @@ git ls-remote https://github.com/jscott3201/open-control-engine 'refs/tags/v0.14
 | File | What it does |
 | -- | -- |
 | `fetch-sources.mjs`, `src/sources.mjs` | Fetch the pinned commit and check it. Only `src/sources.mjs` knows where it is. |
+| `differences.mjs` | `npm run differences`: the corrected texts of a release, and what `development` does not have of them |
 | `src/processes.mjs` | Every call of Git, and the variables that the engine's Python and Cargo get. If a build on your machine needs one more, add its name there. |
 | `src/guide.mjs`, `src/identity.mjs` | Addresses, left column, version |
 | `src/list.mjs`, `src/names.mjs`, `src/pages.mjs` | A project's own pages: its `docs/site.json`, the names in them, and their way into the site |

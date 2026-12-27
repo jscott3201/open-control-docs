@@ -55,7 +55,8 @@ function checkOptions(meta, length) {
 }
 
 /** What Markdown says of a code block, as in ```sh title="x". @typedef {{ lang: string, meta?: string }} Block */
-/** The place of an element that Markdown made, or of a piece of HTML. @typedef {{ line: number, made?: boolean, block?: Block }} Mark */
+/** The place of an element that Markdown made, with its name, or of a piece of HTML. `met` says that the
+ * element was found behind the mark. @typedef {{ line: number, made?: string, met?: boolean, block?: Block }} Mark */
 
 /** @param {import('hast').Element} element @returns {Block|undefined} */
 const blockOf = ({ data }) => {
@@ -78,7 +79,8 @@ function convert(parent, markOf, headings) {
     // Comments end here, those of the author too.
     else if (defaultTreeAdapter.isCommentNode(node)) mark = markOf(node.data);
     else if (defaultTreeAdapter.isElementNode(node)) {
-      if (mark?.made) {
+      if (mark?.made === node.tagName) {
+        mark.met = true;
         if (/^h[1-6]$/.test(node.tagName)) headings.push(mark.line);
         const { class: names, ...properties } = Object.fromEntries(node.attrs.map(({ name, value }) => [name, value]));
         nodes.push({ type: 'element', tagName: node.tagName, children: /** @type {import('hast').ElementContent[]} */ (convert(node, markOf, headings)),
@@ -164,7 +166,7 @@ export function pluginsFor(page) {
       return /** @type {Node} */ ({ ...node, children: node.children.flatMap(child => {
         if (child.type !== 'element' && child.type !== /** @type {string} */ ('raw')) return [child];
         const line = child.position?.start.line ?? 1;
-        const mark = child.type === 'element' ? { line, made: true, block: blockOf(child) } : { line };
+        const mark = child.type === 'element' ? { line, made: child.tagName, block: blockOf(child) } : { line };
         if (child.type === 'element' && mark.block) checkBlock(mark.block, child.children.map(text => text.type === 'text' ? text.value : '').join(''), line);
         return [{ type: 'comment', value: `${key} ${marks.push(mark) - 1}` }, marked(child)];
       }) });
@@ -202,7 +204,12 @@ export function pluginsFor(page) {
       const href = element.tagName === 'a' && attribute(element, 'href');
       if (href) href.value = page.link(href.value, lineAt(offset));
     }
-    return page.mistakes ? [] : convert(tree, comment => comment.startsWith(key) ? marks[Number(comment.slice(key.length))] : undefined, page.headings);
+    if (page.mistakes) return [];
+    const nodes = convert(tree, comment => comment.startsWith(key) ? marks[Number(comment.slice(key.length))] : undefined, page.headings);
+    // A browser moves some elements, such as a heading that stands in a table and in no cell. The mark
+    // stays behind, and the site would add nothing to the element: no link to a heading, no frame.
+    for (const { line, made, met } of marks) if (made && !met) page.report(line, `<${made}> cannot stand here. The HTML around it would move it to another place`);
+    return nodes;
   }
   return { markdown, html };
 }

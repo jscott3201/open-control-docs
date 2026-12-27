@@ -3,7 +3,7 @@
 import { lstatSync } from 'node:fs';
 import { extname, join, normalize } from 'node:path/posix';
 import { checkDrawing } from './markup.mjs';
-import { ensure, stop, unseen } from './mistakes.mjs';
+import { ensure, firstOf, stop, unseen } from './mistakes.mjs';
 import { findFile, limits, plainPath, readText } from './names.mjs';
 
 /** @typedef {import('./sources.mjs').Project} Project */
@@ -141,7 +141,7 @@ export function readList(project) {
   const files = rest('files', kinds, file => `/${file}`);
   const unpublished = rest('unpublished');
   for (const file of files.filter(name => name.endsWith('.svg'))) reading(file, () => checkDrawing(readText(join(project.root, file), limits.page)));
-  require(!missing.size, 'the list', `these files are in ${folder} and not on the list: ${[...missing].join(', ')}`);
+  require(!missing.size, 'the list', `these files are in ${folder} and not on the list: ${firstOf([...missing])}`);
   return { pages, groups, chapters, archive, files, unpublished, addresses };
 }
 

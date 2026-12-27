@@ -2,10 +2,12 @@ import assert from 'node:assert/strict';
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { load } from 'cheerio';
+import { engineeringFiles } from '../assemble.mjs';
 import { buildRustdoc, documentedFeatures, identity, integrate, reserveApi, verifyBuild } from '../rustdoc.mjs';
 import pins from '../pins.json' with { type: 'json' };
 import { section } from '../src/guide.mjs';
 import { engine } from '../src/sources.mjs';
+import { later } from './versions.mjs';
 
 // Compare against this checkout's normal build, including re-export redirects
 // and associated items on otherwise public pages. No frozen symbol inventory.
@@ -44,8 +46,21 @@ assert.throws(() => checkPointKey(pointKey.replace('../oce_model/struct.Connecto
 // Challenge metadata generation outside the CI wrapper. Comparing two
 // identities alone would miss an equally malformed duplicate marker in both.
 const build = JSON.parse(readFileSync('dist/build.json', 'utf8')).build;
-const { tag, commit, texts = commit } = /** @type {import('../src/sources.mjs').Pin} */ (pins.engine);
-assert.deepEqual([build.tag, build.revision], [tag, process.env.DOCS_TRIAL_ENGINE || texts], 'The manifest names another version than pins.json');
+assert.deepEqual([build.tag, build.revision, build.texts, build.documentation, build.trial],
+  [pins.engine.tag, pins.engine.commit, later, process.env.DOCS_RELEASE, !!process.env.DOCS_TRIAL_ENGINE || undefined], 'The manifest names another version than pins.json');
+
+// The pages name the commit of this repository, so a build from a changed checkout does not start.
+const changed = mkdtempSync('tests/changed-');
+try {
+  /** @param {'build'|'dev'} command */
+  const start = command => engineeringFiles().hooks['astro:config:setup']?.(/** @type {any} */ ({ command, addWatchFile() {} }));
+  start('build');
+  writeFileSync(join(changed, 'page.md'), '');
+  assert.throws(() => start('build'), /has changes:\n\?\? tests\/changed-\w+\/page\.md$/);
+  start('dev');
+} finally {
+  rmSync(changed, { recursive: true });
+}
 const color = process.env.CARGO_TERM_COLOR;
 try {
   process.env.CARGO_TERM_COLOR = 'always';
@@ -93,7 +108,7 @@ try {
   const original = readFileSync(manifest, 'utf8');
   const record = JSON.parse(original);
   const check = () => verifyBuild(root);
-  for (const patch of [{ revision: '0'.repeat(40) }, { features: 'all' }, { surface: 'private' },
+  for (const patch of [{ revision: '0'.repeat(40) }, { texts: '0'.repeat(40) }, { documentation: 'v999' }, { trial: !record.build.trial }, { features: 'all' }, { surface: 'private' },
     { documentedFeatures: record.build.hostFeatures },
     { version: '0.0.0' }, { rustdoc: 'another toolchain' }]) {
     writeFileSync(manifest, JSON.stringify({ ...record, build: { ...record.build, ...patch } }));

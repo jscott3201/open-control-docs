@@ -3,9 +3,10 @@ import { currentAssets } from './assets.mjs';
 import { readFileSync, readdirSync } from 'node:fs';
 import { load } from 'cheerio';
 import { assets, chapters, drafts } from '../src/chapters.mjs';
-import { base, libraryPin, origin, release, revision, section, site, source, upgradeFrom } from '../src/guide.mjs';
+import { base, libraryPin, origin, pinned, section, site, source, upgradeFrom } from '../src/guide.mjs';
 import { checkInstall } from './install.mjs';
 import { checkProse } from './prose.mjs';
+import { checkReferenceVersion, checkVersions, label, refuseWithoutVersion } from './versions.mjs';
 import { checkManifest, markdown } from '../src/reference.mjs';
 import legacy from './book-v0.11.0.json' with { type: 'json' };
 import { address, book, checkExternal } from './links.mjs';
@@ -45,14 +46,13 @@ for (const file of files) {
       redirects.set(file, to.pathname.slice(site.length));
     } else {
       const nav = $('.guide-return');
-      assert.equal(nav.attr('data-revision'), revision, file);
-      assert(nav.text().includes(`${release} · ${revision.slice(0, 8)}`), file);
+      checkReferenceVersion($, file);
       assert.equal(nav.find('a').attr('href'), base + 'explore/api/');
       if (!/^api\/(src\/)?oce_api\//.test(path)) assert(nav.text().includes('Supporting reference'), file);
     }
   } else {
-    assert($('.guide-end').text().includes(`${release} · ${revision}`), file);
-    const name = file.startsWith(section) ? `Open Control ${release} · ${revision.slice(0, 8)}` : 'Open Control Docs';
+    checkVersions($, file);
+    const name = file.startsWith(section) ? `Open Control ${label}` : 'Open Control Docs';
     assert($('head title').text().endsWith(` | ${name}`), `Wrong title: ${file}`);
     assert.equal($('.site-title').attr('href'), file.startsWith(section) ? base : site, file);
   }
@@ -76,7 +76,7 @@ for (const file of files) {
   if (path === 'docs/host-responsibilities.html') assert($('pre code.language-rust.ignore').length);
   if (path === 'docs/product-contract.html') assert($(`a[href^="${source}"][href*="#L"]`).length);
   if (file === 'index.html') assert.equal($(`.sl-markdown-content a[href="${base}"]`).length, 1, 'Start page');
-  if (path === 'index.html') assert.equal($('.edition').text(), `${release} · ${revision.slice(0, 8)}`);
+  if (path === 'index.html') assert.equal($('.edition').text(), label);
   if (path === 'explore/library/index.html') {
     const readme = readFileSync(join(engine.root, 'README.md'), 'utf8');
     for (const pin of Object.values(libraryPin)) assert(readme.includes(pin), pin);
@@ -86,6 +86,8 @@ for (const file of files) {
   }
   if (path === 'explore/scope/index.html') assert($('main').text().includes(`Upgrading from ${upgradeFrom}`));
 }
+
+refuseWithoutVersion(readFileSync(join('dist', section, 'explore/scope/index.html'), 'utf8'), readFileSync(join('dist', section, 'api/oce_api/index.html'), 'utf8'));
 
 /** @param {string} file @param {string} href @param {string} [citation] */
 function destination(file, href, citation) {
@@ -117,7 +119,7 @@ assert.throws(() => destination('index.html', base + 'api/src/oce_api/frame.rs.h
 assert.throws(() => destination('index.html', api + 'struct.PlannedInputs.html'), /Missing destination/);
 console.log(`${redirects.size} rustdoc redirects; local symbols, support, source ranges and return links passed`);
 assert.throws(() => destination(`${section}print.html`, 'http://example.org'), /example.org/);
-assert.throws(() => destination(`${section}docs/index.html`, source.replace(revision, 'development') + 'README.md'), /Unpinned/);
+assert.throws(() => destination(`${section}docs/index.html`, source.replace(pinned, 'development') + 'README.md'), /Unpinned/);
 assert.throws(() => destination(`${section}docs/index.html`, source + 'README.md', 'docs/index.html'), /Unreviewed/);
 const sitemap = load(readFileSync('dist/sitemap-0.xml'), { xml: true });
 sitemap('loc').each((_, node) => destination('index.html', sitemap(node).text()));

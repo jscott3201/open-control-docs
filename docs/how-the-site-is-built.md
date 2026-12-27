@@ -50,7 +50,20 @@ A correction to the texts of a released version is a pull request into that bran
   DOCS_TRIAL_ENGINE=<full commit> npm run build
   ```
 
-  The first lines of the output say `TRIAL` and name the commit. Every check but the one for the branch holds in a trial too. `npm test` and `npm run preview` need the same variable in front, or they refuse the site that was built. CI refuses the variable.
+  The first lines of the output say `TRIAL` and name the commit. Every check but the one for the branch holds in a trial too. `npm test` and `npm run preview` need the same variable in front, or they refuse the site that was built. CI refuses the variable. `dist/build.json` has the entry `"trial": true`, so nobody takes a copy of that site for the real one.
+
+This command lists each file of the texts that differs from the release, with its page:
+
+```sh
+npm run differences
+```
+
+It is the basis for reading them: no text may describe something that the release does not have, and no check of files can see that. It fetches the branch `development` for the second half of the question, what the next release would lose:
+
+* **A line that starts with `+`** was corrected, and the same file in `development` does not have it.
+* **A line that starts with `-`** was taken out, and `development` still has it.
+
+Such a line is a question and no mistake. `development` may have changed the sentence once more, or it does not need the correction, and then the pull request says why. So the command lists it each time and never fails because of it. It compares line by line: a paragraph with other line breaks shows up, and a line that the file has in another place counts as there. With `DOCS_TRIAL_ENGINE=<full commit>` in front, it lists a correction before its merge.
 
 A project can have a pin before it has a section here. Then pages of the other projects can use its names, and nothing else is taken from it.
 
@@ -144,7 +157,7 @@ So there are no scripts, no attributes that hold code, no frames, forms or style
 
 An `id` has letters, digits and `-`. A Markdown heading gets its own from its text, and can have any that the site does not use itself: `_top` and those that start with `starlight__` are refused.
 
-HTML in a page looks as it would on a page of this repository, where the site adds nothing to it either. So `<h2>` gets no address, no link and no place in the list of contents, and `<pre>` no frame. In a card, which is a link, that is what the page needs: a link cannot stand in a link.
+HTML in a page looks as it would on a page of this repository, where the site adds nothing to it either. So `<h2>` gets no address, no link and no place in the list of contents, and `<pre>` no frame. A paragraph, a heading or a code block that stands in a `<table>` and in no cell is refused: a browser would move it out of the table, and a heading would lose its link. In a card, which is a link, that is what the page needs: a link cannot stand in a link.
 
 A parser that works like a browser's reads the rendered page, because a search in the source would miss capital letters, encoded characters and broken tags. It does so twice.
 
@@ -169,7 +182,9 @@ A page runs nothing: it is Markdown, not MDX, so it has no components, imports o
 
 ## Sections
 
-Each section has its own left column, set for each page by Starlight's route data hook. The search covers the whole site and can be narrowed to a section. Every page names the version of its section, and the footer names the documentation release.
+Each section has its own left column, set for each page by Starlight's route data hook. The search covers the whole site and can be narrowed to a section. The footer of every page names the version of its section with the release's commit, and the documentation release. If the texts come from a later commit, it says so and names that one too. A printed page has the same in its first line. The header of the Rust reference names the version and the release's commit, and nothing else, because nothing else is in it.
+
+Until there is a documentation release, the footer says `Documentation: not released`, with the commit of this repository. The job that makes a release sets `DOCS_RELEASE=v1`, and the footer says `Documentation: v1`. An empty value or another form stops the build, and so does a trial. `dist/build.json` has the number as `documentation`, and the job that packs the file for a release has to refuse a site without it. A build never starts from a changed checkout, so the commit is always the one that the pages come from. `npm run dev` says `local edits based on` in front of it.
 
 The Rust reference is built from the engine's checkout, whose code is that of the release tag even if the texts are from a later commit. It stands under `/engine/api/`.
 

@@ -6,15 +6,13 @@ import { fileURLToPath } from 'node:url';
 import { load } from 'cheerio';
 import { assets, chapters, drafts } from './src/chapters.mjs';
 import { origin, section, site } from './src/guide.mjs';
-import { git, toolEnvironment } from './src/processes.mjs';
+import { builder } from './src/identity.mjs';
+import { toolEnvironment } from './src/processes.mjs';
 import { engine, requireCleanCheckout, requirePinned, sources } from './src/sources.mjs';
 import legacy from './tests/book-v0.11.0.json' with { type: 'json' };
 import { verifyProbe } from './tests/literals.mjs';
 
 export const fontLicence = '_astro/IBM-Plex-LICENSE.txt';
-
-// The commit of this repository that builds the site.
-export const builder = git('.', 'rev-parse', 'HEAD');
 
 // What is built has to follow from the pinned commits and this repository's alone.
 export function requireProductionInputs() {

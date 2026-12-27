@@ -6,9 +6,10 @@ import { apiJourney } from './api-journey.mjs';
 import { preview } from 'astro';
 import { chromium } from 'playwright';
 import { AxeBuilder } from '@axe-core/playwright';
-import { base, book, origin, release, section, sidebar, revision, site } from '../src/guide.mjs';
+import { base, book, origin, section, sidebar, revision, site } from '../src/guide.mjs';
 import { address, checkExternal } from './links.mjs';
 import { themeChecks } from './theme.mjs';
+import { printed } from './versions.mjs';
 import { assets } from '../src/chapters.mjs';
 import legacy from './book-v0.11.0.json' with { type: 'json' };
 
@@ -233,7 +234,7 @@ async function printIdentity(browser) {
     assert(await notice.isHidden(), path);
     await page.emulateMedia({ media: 'print' });
     assert(await notice.isVisible(), path);
-    assert.equal(await notice.innerText(), `${release} · ${revision}`);
+    assert.equal(await notice.innerText(), printed);
     assert(await page.locator('main h1').isVisible());
     if (screenshots) await page.screenshot({ path: `${screenshots}/${path.split('/').at(-1)}-print.png` });
     await page.emulateMedia({ media: 'screen' });
