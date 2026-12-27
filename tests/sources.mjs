@@ -48,6 +48,81 @@ function write(path, content) {
   writeFileSync(path, content);
 }
 
+// A pin can be a later commit than the release, if that changes only texts. Each commit here has the
+// files of its first parent with a few changes, and goes through the same steps as in a build.
+function checkLaterTexts() {
+  const root = repository('texts');
+  git(root, 'config', 'uploadpack.allowAnySHA1InWant', 'true');
+  /** @typedef {Record<string, [mode: string, content: string]|undefined>} Change */
+  /** @param {string[]} parents @param {Change} change */
+  const after = (parents, change) => {
+    git(root, 'read-tree', parents[0]);
+    for (const [path, entry] of Object.entries(change)) {
+      const content = join(scratch, 'content');
+      writeFileSync(content, entry?.[1] ?? '');
+      if (entry) git(root, 'update-index', '--add', '--cacheinfo', `${entry[0]},${entry[0] === '160000' ? parents[0] : git(root, 'hash-object', '-w', content)},${path}`);
+      else git(root, 'update-index', '--force-remove', path);
+    }
+    return identified(root, 'commit-tree', git(root, 'write-tree'), ...parents.flatMap(parent => ['-p', parent]), '-m', 'x');
+  };
+  /** @param {string} content @returns {[string, string]} */
+  const plain = content => ['100644', content];
+  const older = after([git(root, 'rev-parse', 'HEAD')], {
+    'docs/page.md': plain('page'), 'docs/run.sh': ['100755', 'run'], 'docs/link.md': ['120000', 'page.md'], 'src/lib.rs': plain('lib'),
+  });
+  const released = after([older], { 'src/lib.rs': plain('released') });
+  identified(root, 'tag', '--annotate', 'v1.2.3', '--message', 'release', released);
+  const corrected = after([released], { 'docs/page.md': plain('corrected') });
+  const developed = after([released], { 'docs/page.md': plain('new'), 'src/lib.rs': plain('new') });
+  const undone = after([after([released], { 'src/lib.rs': plain('x') })], { 'src/lib.rs': plain('released'), 'docs/new.md': plain('new') });
+
+  let checkouts = 0;
+  /** @param {string} commit */
+  const fetched = commit => {
+    const source = { name: 'engine', repository: pathToFileURL(root).href, tag: 'v1.2.3', commit, root: join(scratch, `texts-${++checkouts}/engine`), local: undefined };
+    fetchSource(source);
+    assert.equal(git(source.root, 'rev-parse', 'HEAD'), commit);
+    // A second run needs no fetch, and a reader still checks out the release.
+    fetchSource({ ...source, repository: 'https://name.invalid' });
+    assert.deepEqual([projectOf(source).commit, projectOf(source).pinned], [released, commit]);
+  };
+  const accepted = {
+    'the release itself': released,
+    'a corrected text': corrected,
+    'a second correction': after([corrected], { 'docs/page.md': plain('again') }),
+    'a new, a renamed and a deleted text': after([released], { 'docs/new.md': plain('new'), 'docs/guide/page.md': plain('page'), 'docs/page.md': undefined, 'docs/run.sh': undefined, 'docs/link.md': undefined }),
+    'a merge of two corrections': after([corrected, after([released], { 'docs/new.md': plain('new') })], { 'docs/new.md': plain('new') }),
+    'a change of code that was taken back': undone,
+  };
+  for (const [name, commit] of Object.entries(accepted)) assert.doesNotThrow(() => fetched(commit), name);
+
+  /** @type {[string, string, RegExp][]} */
+  const refused = [
+    ['an older commit', older, /gave no history from the tag v1\.2\.3 to the commit [0-9a-f]{40} .* later commit\?$/],
+    ['a commit beside the release, with its files', after([older], { 'src/lib.rs': plain('released') }), /is no later commit of the tag v1\.2\.3$/],
+    ['a correction that starts before the release', after([older], { 'src/lib.rs': plain('released'), 'docs/page.md': plain('x') }), /is no later commit of the tag v1\.2\.3$/],
+    ['a changed file outside the folder', after([corrected], { 'src/lib.rs': plain('x') }), /\nsrc\/lib\.rs is not in docs\/$/],
+    ['a merge that brings in something else', after([corrected, developed], { 'src/lib.rs': plain('new') }), /\nsrc\/lib\.rs is not in docs\/$/],
+    ['a merge into the work after the release', after([developed, corrected], {}), /\nsrc\/lib\.rs is not in docs\/$/],
+    ['a file renamed out of the folder', after([released], { 'docs/page.md': undefined, 'page.md': plain('page') }), /\npage\.md is not in docs\/$/],
+    ['a file renamed into the folder', after([released], { 'src/lib.rs': undefined, 'docs/lib.rs': plain('released') }), /\nsrc\/lib\.rs is not in docs\/$/],
+    ['folders with almost the same name', after([released], { 'Docs/page.md': plain('x'), 'docs-old/page.md': plain('x'), 'src/docs/page.md': plain('x') }), /\nDocs\/page\.md .*\ndocs-old\/page\.md .*\nsrc\/docs\/page\.md is not in docs\/$/],
+    ['a text that becomes a program', after([released], { 'docs/page.md': ['100755', 'page'] }), /\ndocs\/page\.md is a program, not a plain file$/],
+    ['a program that becomes a text', after([released], { 'docs/run.sh': plain('run') }), /\ndocs\/run\.sh was a program in the release$/],
+    ['a link in place of a text', after([released], { 'docs/page.md': ['120000', '../src/lib.rs'] }), /\ndocs\/page\.md is a link, not a plain file$/],
+    ['a text in place of a link', after([released], { 'docs/link.md': plain('x') }), /\ndocs\/link\.md was a link in the release$/],
+    ['a link that leads elsewhere', after([released], { 'docs/link.md': ['120000', '../src/lib.rs'] }), /\ndocs\/link\.md is a link, not a plain file$/],
+    ['another repository in the folder', after([released], { 'docs/other': ['160000', ''] }), /\ndocs\/other is another repository, not a plain file$/],
+    ['another repository in place of the folder', after([released], { 'docs/page.md': undefined, 'docs/run.sh': undefined, 'docs/link.md': undefined, docs: ['160000', ''] }), /\ndocs is not in docs\/$/],
+    ['a name that a log would read', after([released], { '::error::x\n##[error]y': plain('x') }), /:\n::error::x\\u\{a\}#\\u\{23\}\[error\]y is not in docs\/$/],
+    ['many files', after([released], Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`x${i}`, plain('x')]))), /(?:\nx\d+ is not in docs\/){20}\nand 10 more$/],
+  ];
+  for (const [name, commit, message] of refused) assert.throws(() => fetched(commit), message, name);
+  // The merge above is refused for its files alone. With those of the corrections, it is accepted.
+  assert.doesNotThrow(() => fetched(after([corrected, developed], {})));
+  console.log(`A later commit, accepted: ${Object.keys(accepted).join('; ')}\nA later commit, refused: ${refused.map(([name]) => name).join('; ')}`);
+}
+
 try {
   // As in a hook of another repository: from here on, Git's own variables lead there.
   const bystander = repository('bystander');
@@ -73,7 +148,8 @@ try {
   assert.equal(head(), released);
   assert.equal(git(root, 'rev-list', '--count', '--all'), '1', 'Only the pinned commit is fetched');
 
-  assert.throws(() => fetchSource({ ...source, commit: later }), /the tag v1\.2\.3 is/);
+  assert.throws(() => fetchSource({ ...source, commit: later }), /\ntext\.md is not in docs\/$/);
+  assert.throws(() => fetchSource({ ...source, name: 'other', commit: later }), /of other, but the tag v1\.2\.3 is [0-9a-f]{40}$/);
   assert.throws(() => fetchSource({ ...source, commit: '0'.repeat(40) }), /did not give the tag v1\.2\.3 and the commit 0{40}/);
   assert.throws(() => fetchSource({ ...source, tag: 'v9.9.9' }), /did not give the tag v9\.9\.9/);
   assert.throws(() => requirePinned({ ...source, tag: 'v9.9.9' }), /tag v9\.9\.9 is missing/);
@@ -130,6 +206,8 @@ try {
   assert.throws(() => fetchSource({ ...next, commit: moved }), /The tag v1\.2\.4 was moved: it is [0-9a-f]{40} in .* and [0-9a-f]{40} in file:/);
   assert.equal(head(), later);
   console.log('A replaced commit and a tag that was moved are refused');
+
+  checkLaterTexts();
 
   // The checkout stands inside another repository, and Git would go up to that one, or through a link.
   const outer = repository('outer');

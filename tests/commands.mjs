@@ -8,7 +8,7 @@ import { join, resolve } from 'node:path';
 import pins from '../pins.json' with { type: 'json' };
 import { gitOutside, toolEnvironment } from '../src/processes.mjs';
 
-const { repository, tag, commit } = pins.engine;
+const { repository, tag } = pins.engine;
 const version = tag.slice(1);
 const sequence = 'crates/leverage/oce-author/tests/fixtures/text/econ_enable.oce';
 const vectors = 'crates/leverage/oce-cli/tests/fixtures/inputs/verify/econ.vectors.json';
@@ -63,6 +63,8 @@ function exercise() {
   const reports = output => output.split(/\n(?=\{)/).map(text => JSON.parse(text));
   try {
     gitOutside(scratch, 'clone', '--quiet', '--depth=1', '--branch', tag, '-c', 'advice.detachedHead=false', repository, cwd);
+    // The commit of the release, which the one in pins.json can be later than.
+    const commit = run('git', 'rev-parse', `refs/tags/${tag}^{commit}`);
     assert.equal(paste([commands.install[0]]), commit);
     assert.equal(paste([commands.install[1]]), `oce ${version}`);
 

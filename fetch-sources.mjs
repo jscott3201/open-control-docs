@@ -1,4 +1,5 @@
-// Fetch each project at the commit that pins.json names: that commit alone, without its history.
+// Fetch each project at the commit that pins.json names. If that is a later commit than the release,
+// the history between the two comes with it, and nothing older.
 // A checkout that is already there is only checked, so a second run needs no network.
 import { existsSync, mkdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -18,6 +19,9 @@ function refusal({ root, repository, tag, commit }) {
         + `Git does not overwrite it. Find out why it moved before you delete ${where}.`;
     }
   } catch { /* No such tag here, or no answer from there. */ }
+  if (commitOf(root, commit) && commitOf(root, `refs/tags/${tag}`)) {
+    return `${repository} gave no history from the tag ${tag} to the commit ${commit} that pins.json names. Is that a later commit?`;
+  }
   return `${repository} did not give the tag ${tag} and the commit ${commit} that pins.json names`;
 }
 
@@ -40,6 +44,9 @@ export function fetchSource(source) {
     const release = `refs/tags/${tag}:refs/tags/${tag}`;
     try {
       git(root, 'fetch', '--quiet', '--depth=1', '--no-tags', repository, release, commit);
+      if (commitOf(root, `refs/tags/${tag}`) !== commit) {
+        git(root, 'fetch', '--quiet', '--no-tags', `--shallow-exclude=refs/tags/${tag}`, repository, commit);
+      }
     } catch (cause) {
       throw Error(refusal(source), { cause });
     }

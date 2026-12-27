@@ -6,7 +6,7 @@ import { dirname, join, normalize } from 'node:path/posix';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { defaultTreeAdapter } from 'parse5';
 import { pluginsFor } from './check.mjs';
-import { slugOf } from './list.mjs';
+import { pagesOf, slugOf } from './list.mjs';
 import { attribute, elements, inspectFinished, parse, serialize } from './markup.mjs';
 import { stop } from './mistakes.mjs';
 import { limits, readText, replaceNames } from './names.mjs';
@@ -76,7 +76,7 @@ export function finishPage(rendered, site) {
  * @returns {import('astro/loaders').Loader} */
 export function projectPages(own, guide) {
   const { project: { name, root }, section, list } = guide;
-  const entries = [...list.pages, ...list.groups.flatMap(({ pages }) => pages)];
+  const entries = pagesOf(list);
   const order = new Map(entries.map(({ file }, i) => [file, i]));
   return {
     name: 'project-pages',
@@ -118,6 +118,7 @@ export function projectPages(own, guide) {
         if (!/^# +\S/.test(source)) return mistake(1, 'a page has to start with its title: # Title');
         const names = replaceNames(source, guide.project, guide.projects, mistake);
         lineOf = names.lineOf;
+        const references = new Set(names.references.map(({ address }) => address));
 
         /** @type {import('./check.mjs').Page} */
         const page = {
@@ -125,7 +126,9 @@ export function projectPages(own, guide) {
           get mistakes() { return problems.length - before; },
           report: (line, message) => mistake(lineOf[line - 1] ?? 1, message),
           link: (href, line) => {
+            if (references.has(href)) return href;
             try {
+              if (references.has(href.split('#')[0])) throw Error(`the heading of the link "${href}" has to stand in the braces: {{api: path#heading}}`);
               const { address, target, id } = follow(href, file, guide);
               if (target && id) bookmarks.push({ file, line: lineOf[line - 1] ?? 1, href, target, id });
               return address;

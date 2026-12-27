@@ -24,7 +24,7 @@ const label = `${release} · ${revision.slice(0, 8)}`;
 /** @returns {import('./pages.mjs').Guide} */
 function guideOfEngine() {
   // A local checkout for editing says itself which version it is.
-  const project = { ...projectOf(engine), version: /** @type {string} */ (version) };
+  const project = { ...projectOf(engine), version: /** @type {string} */ (version), reference: `${base}api/` };
   const projects = new Map(sources.map(source => [source.name, source === engine ? project : projectOf(source)]));
   return { origin, site, section, project, projects, list: readList(project) };
 }

@@ -142,6 +142,9 @@ export function readList(project) {
   return { pages, groups, chapters, archive, files, unpublished, addresses };
 }
 
+/** Every page, in the order of the list. @param {List} list */
+export const pagesOf = ({ pages, groups }) => [...pages, ...groups.flatMap(group => group.pages)];
+
 /** The left column of a section. @param {List} list @param {string} section @param {string} release The label of the group that has none. */
 export const sidebarOf = ({ groups }, section, release) => groups.map(({ label = release, pages }) => ({
   label, items: pages.map(page => ({ label: page.label ?? '', slug: slugOf(section, page) })),

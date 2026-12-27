@@ -3,14 +3,16 @@
 import assert from 'node:assert/strict';
 import { existsSync, lstatSync, readFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
+import { stop } from './mistakes.mjs';
 import { git } from './processes.mjs';
 
 /** @typedef {{ repository: string, tag: string, commit: string }} Pin */
 /** @typedef {Pin & { name: string, root: string, local: string|undefined }} Source */
 /** What the pages of a project can name. `commit` is the release's own, which a reader checks out.
- * `pinned` is the one that the pages come from, and `files` are its files.
+ * `pinned` is the one that the pages come from, and `files` are its files. `reference` is the address of
+ * the project's Rust reference, if the site has one.
  * @typedef {{ name: string, root: string, repository: string, version: string, tag: string, commit: string,
- *   pinned: string, files: Set<string> }} Project */
+ *   pinned: string, files: Set<string>, reference?: string }} Project */
 
 /** @param {string} name @param {Partial<Pin>|undefined} pin @returns {Pin} */
 export function checkPin(name, pin) {
@@ -81,18 +83,67 @@ export function requireCleanCheckout(root, commit) {
   assert.equal(head, commit, `${where} is at ${head}, not at ${commit}`);
 }
 
-// The pin has to be the release itself. jscott3201/open-control-engine#1366 will also accept a
-// commit that adds only documentation to the tag, and this is where it decides that.
-/** @param {string} root @param {Pick<Pin, 'tag'|'commit'>} pin */
-export function requireRelease(root, { tag, commit }) {
+/** Where the texts of a project stand. Only there can a pinned commit differ from its release. The tools
+ * of the engine's documentation are not in it: this build runs them from the pinned commit. A project
+ * without an entry is pinned at the release itself. @type {Record<string, string|undefined>} */
+const textsOf = { engine: 'docs/' };
+
+/** Did a commit come after the release? Git hides the parents of a commit where the fetched history
+ * ends, so they are read from the commit itself. @param {string} root @param {string} commit @param {string} released */
+function follows(root, commit, released) {
+  const history = new Set([commit]);
+  for (const next of history) {
+    if (next === released) return true;
+    let text = '';
+    try {
+      text = git(root, 'cat-file', 'commit', next);
+    } catch { /* It was not fetched, because it is older than the release. */ }
+    for (const [, parent] of text.split('\n\n', 1)[0].matchAll(/^parent ([0-9a-f]{40})$/gm)) history.add(parent);
+  }
+  return false;
+}
+
+/** Files that a pinned commit cannot have changed since the release, each with the reason.
+ * @param {string} root @param {string} released @param {string} commit @param {string} texts */
+function forbiddenChanges(root, released, commit, texts) {
+  /** @type {Record<string, string>} */
+  const kinds = { 100755: 'a program', 120000: 'a link', 160000: 'another repository' };
+  // For each file, this command names the mode before and after, and 000000 where there is none. A
+  // renamed file is one that is gone and one that is new, whatever a developer's settings are.
+  const changes = git(root, 'diff-tree', '-r', '-z', '--raw', released, commit).split('\0');
+  const problems = [];
+  for (let i = 0; i + 1 < changes.length; i += 2) {
+    const [before, after] = changes[i].slice(1).split(' ');
+    const path = changes[i + 1];
+    if (!path.startsWith(texts)) problems.push(`${path} is not in ${texts}`);
+    else if (after !== '000000' && after !== '100644') problems.push(`${path} is ${kinds[after] ?? `of the kind ${after}`}, not a plain file`);
+    else if (after !== '000000' && before !== '000000' && before !== after) problems.push(`${path} was ${kinds[before] ?? `of the kind ${before}`} in the release`);
+  }
+  return problems;
+}
+
+/** The pin has to be the release, or a later commit that changes texts and nothing else.
+ * @param {string} root @param {Pick<Source, 'name'|'tag'|'commit'>} source */
+export function requireRelease(root, { name, tag, commit }) {
   const released = commitOf(root, `refs/tags/${tag}`);
-  assert.equal(released, commit, `pins.json names commit ${commit}, but the tag ${tag} is ${released || 'missing'}`);
+  if (released === commit) return;
+  const texts = textsOf[name];
+  const pin = `pins.json names commit ${commit} of ${name}`;
+  assert(released, `${pin}, but the tag ${tag} is missing`);
+  assert(texts, `${pin}, but the tag ${tag} is ${released}`);
+  assert(follows(root, commit, released), `${pin}, which is no later commit of the tag ${tag}`);
+  const problems = forbiddenChanges(root, released, commit, texts);
+  if (!problems.length) return;
+  const shown = problems.slice(0, 20);
+  if (problems.length > shown.length) shown.push(`and ${problems.length - shown.length} more`);
+  stop(shown, `${pin}. After the release ${tag}, a commit can only change plain files in ${texts}:`);
 }
 
 /** @param {Source} source */
-export function requirePinned({ name, root, local, ...pin }) {
+export function requirePinned(source) {
+  const { name, root, local, commit } = source;
   assert(!local, `DOCS_SOURCE_${name.toUpperCase()} is only for npm run dev. A production build takes the commit in pins.json.`);
   requireOwnFolder(root);
-  requireCleanCheckout(root, pin.commit);
-  requireRelease(root, pin);
+  requireCleanCheckout(root, commit);
+  requireRelease(root, source);
 }

@@ -3,5 +3,10 @@
     "repository": "https://github.com/jscott3201/open-control-engine",
     "tag": "v0.14.0",
     "commit": "3bb265e6109ce2aebf2f88b3f2f7aeddf20b2a81"
+  },
+  "library": {
+    "repository": "https://github.com/jscott3201/open-control-library",
+    "tag": "v0.4.1",
+    "commit": "73c955e0d97e0356cc7c1797f11ff3068599fbd5"
   }
 }
