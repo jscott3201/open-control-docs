@@ -14,7 +14,7 @@ import { load } from 'cheerio';
 import { markdownToHtml } from 'satteri';
 import { checkReferences } from '../src/api.mjs';
 import { readList, sidebarOf } from '../src/list.mjs';
-import { unseen } from '../src/mistakes.mjs';
+import { firstOf, logLine, unseen } from '../src/mistakes.mjs';
 import { readText } from '../src/names.mjs';
 import { finishPage, projectPages } from '../src/pages.mjs';
 import { git, gitOutside } from '../src/processes.mjs';
@@ -253,6 +253,8 @@ function checkPage(text, ...expected) {
 }
 
 try {
+  assert.deepEqual([firstOf([]), firstOf(['a']), firstOf(['a', 'b']), firstOf(['x'.repeat(600), 'b'])], ['', 'a', 'a, b', `${'x'.repeat(600)} and 1 more`]);
+  assert.deepEqual(['a::b', '::error::a', ' ::a', ':a', '##[a'].map(logLine), ['a::b', '\\u{3a}:error::a', ' \\u{3a}:a', ':a', '#\\u{23}[a'], 'No line begins a command of GitHub');
   assert.equal(createRequire(import.meta.url).resolve('satteri'),
     createRequire(/** @type {string} */ (findPackageJSON('@astrojs/markdown-satteri', findPackageJSON('astro', import.meta.url)))).resolve('satteri'),
     'The check of a page works inside the Markdown processor of Astro. Set satteri in package.json to the version that Astro uses');
@@ -300,6 +302,7 @@ try {
     ['every element closed', '<div>\n\nx\n\n</div>\n\n<br>\n<hr/>', ['<div>\n\nx', '<b>x', '<div/>', '<figure><svg></figure>'], /is not closed/],
     ['a tag in one paragraph', '<p title="a\nb" id="a">x</p>', ['<div title="a\n\n<p " id="a">x</div>', '<div class="a\n\n<p " id="a">x</div>'], /does not end in its paragraph/],
     ['nothing that a browser would have to repair', '<p title="a &amp; b">x</p>', ['<p title="a" title="b">x</p>', '<p a"b>x</p>', '<![CDATA[x]]>', '<?php x ?>'], /broken HTML/],
+    ['nothing in a table that a browser moves out of it', '<table><tr><td>\n\n## x\n\n```sh\na\n```\n\n| a |\n| - |\n\n</td></tr></table>\n\n<table><h2>By hand</h2><tr><td>x</td></tr></table>', ['<table>\n\n## x\n\n<tr><td>y</td></tr></table>', '<table><tr>\n\n```sh\na\n```\n\n<td>y</td></tr></table>', '<table>\n\nx\n\n</table>', '<table>\n\n## x\n\n</table>\n\n## y'], /<(?:h2|pre|p)> cannot stand here/],
     ['no directive', 'a: b\n\noce:canon1 and 12:30\n\nsee \\:x[text]{a=b}', [':::note\nx\n:::', '> :::tip\n> x\n> :::', '::youtube[x]{id=1}', '::youtube', ':x[text](second.md)', ':x{a=b}', ':x{}', ':x[]',
       ':x{a="`"} <span class="header" style="--sl-nav-height:0">live</span> <button data-code="evil">b</button> ` `'], /begins a directive/],
     ['no parts of the site\'s own', '<p class="label">x</p>', ['<div class="expressive-code"><p>x</p></div>', '<div class="sl-heading-wrapper level-h2"></div>', '<a class="sl-anchor-link" href="#title">x</a>', '<p style="--sl-nav-height:0">x</p>', '<p data-code="x">x</p>'], /cannot have/],
@@ -348,6 +351,7 @@ try {
   checkPage(`${behind}| a |\n| - |\n| b |\n| c\u202e |\n\nx[^1]\n\n[^1]: a\n\n    b\u202e\n`, /^8: the character U\+202E/, /^14: the character U\+202E/);
   checkPage(`${behind}Text\n\n## _top\n`, /^7: a heading cannot have the address #_top/);
   checkPage(`${behind}Text\n\nText\n[x](#nope)\n`, /^8: the link "#nope" leads to a heading/);
+  checkPage('# Title\n\n<table>\n\n<tr><td>a</td></tr>\n\n## b\n\n</table>\n\n## c\n', '7: <h2> cannot stand here. The HTML around it would move it to another place');
   // Nothing in a page can move the line of a mistake, or begin a line of the log.
   checkPage('# Title\n\n<!--line 1-->\n\n<!--\n0-->\n\n<b>\n', /^8: <b> is not closed/);
   checkPage('# Title\n\n<div>\n\nx\n\n<p class="a\n::error::b\u001b[2J&#13;::c">x</p>\n</div>\n', /^7: the character U\+001B cannot be seen/, /^7: the character U\+000D cannot be seen/, '7: <p> cannot have class="a\\u{a}::error::b\\u{1b}[2J\\u{d}::c"', /^8: broken HTML/, /^8: broken HTML/);
@@ -449,7 +453,10 @@ try {
     writeFileSync(listPath, text);
     refuses(message, text.slice(0, 100));
   }
+  // A long list of files keeps the first names whole, and says how many more there are.
+  const many = Array.from({ length: 60 }, (_, i) => `docs/design/a-note-with-a-long-name-${i}.md`);
   writeFileSync(listPath, JSON.stringify(listed));
+  refuses(RegExp(`not on the list: ${many.slice(0, 9).join(', ').replaceAll('.', '\\.')} and 51 more$`), 'many files', { ...project, files: new Set([...project.files, ...many]) });
   refuses(/has no file docs\/site\.json/, 'a list that Git does not know', withoutFile('docs/site.json'));
   console.log(`List: ${lists.map(([name]) => name).join('; ')}; broken JSON; a field twice; text that would begin a line of the log: refused`);
 

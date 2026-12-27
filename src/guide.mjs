@@ -1,10 +1,14 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { edition } from './identity.mjs';
+import { edition, short } from './identity.mjs';
 import { citedBy } from './cited.mjs';
 import { listFile, readList, sidebarOf } from './list.mjs';
 import { engine, projectOf, sources } from './sources.mjs';
 export const { revision, version, release, checkout, dependency } = edition;
+/** The commit that the texts come from. Its code is that of the release. */
+export const pinned = edition.texts ?? revision;
+/** The version that the title of a page and the left column name. */
+export const label = `${release} · ${short(revision)}`;
 export const { repository } = engine;
 export const site = '/open-control-docs/';
 // Every address of the engine's section starts here. Below it, a page keeps the path that it had in
@@ -12,14 +16,13 @@ export const site = '/open-control-docs/';
 export const section = 'engine/';
 export const base = site + section;
 export const origin = 'https://jscott3201.github.io';
-export const source = `${repository}/blob/${revision}/`;
+export const source = `${repository}/blob/${pinned}/`;
 export const book = `${base}docs/`;
 export const sequence = 'crates/leverage/oce-author/tests/fixtures/text/econ_enable.oce';
 export const vectors = 'crates/leverage/oce-cli/tests/fixtures/inputs/verify/econ.vectors.json';
 export const quickstart = 'crates/oce-api/examples/quickstart.rs';
 // A local checkout for editing may already have the next version.
 export const { upgradeFrom, libraryPin } = citedBy(engine.local ? engine.tag.slice(1) : version);
-const label = `${release} · ${revision.slice(0, 8)}`;
 
 /** @returns {import('./pages.mjs').Guide} */
 function guideOfEngine() {

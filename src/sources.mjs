@@ -121,22 +121,30 @@ function follows(root, from, wanted) {
   return false;
 }
 
+/** The files that differ between two commits, each with its mode before and after, or nothing where it
+ * is not there. A renamed file is one that is gone and one that is new, whatever a developer's settings
+ * are. @param {string} root @param {string} from @param {string} to */
+export function changesSince(root, from, to) {
+  const fields = git(root, 'diff-tree', '-r', '-z', '--raw', from, to).split('\0');
+  const changes = [];
+  for (let i = 0; i + 1 < fields.length; i += 2) {
+    const [before, after] = fields[i].slice(1).split(' ').map(mode => mode === '000000' ? undefined : mode);
+    changes.push({ path: fields[i + 1], before, after });
+  }
+  return changes;
+}
+
 /** What a later commit cannot have changed since the release, each file with the reason.
  * @param {string} root @param {string} released @param {string} later @param {string} texts */
 function forbiddenChanges(root, released, later, texts) {
   /** @type {Record<string, string>} */
   const kinds = { 100755: 'a program', 120000: 'a link', 160000: 'another repository' };
-  // For each file, this command names the mode before and after, and 000000 where there is none. A
-  // renamed file is one that is gone and one that is new, whatever a developer's settings are.
-  const changes = git(root, 'diff-tree', '-r', '-z', '--raw', released, later).split('\0');
   const problems = [];
-  for (let i = 0; i + 1 < changes.length; i += 2) {
-    const [before, after] = changes[i].slice(1).split(' ');
-    const path = changes[i + 1];
+  for (const { path, before, after } of changesSince(root, released, later)) {
     if (!path.startsWith(texts)) problems.push(`${path} is not in ${texts}`);
-    else if (after === '000000') continue;
+    else if (!after) continue;
     else if (after !== '100644') problems.push(`${path} is ${kinds[after] ?? `of the kind ${after}`}, not a plain file`);
-    else if (before !== '000000' && before !== after) problems.push(`${path} was ${kinds[before] ?? `of the kind ${before}`} in the release`);
+    else if (before && before !== after) problems.push(`${path} was ${kinds[before] ?? `of the kind ${before}`} in the release`);
   }
   return problems;
 }

@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { load } from 'cheerio';
 import { chapters } from '../src/chapters.mjs';
-import { base, origin, release, revision, section } from '../src/guide.mjs';
+import { base, label, origin, pinned, section } from '../src/guide.mjs';
 import { headingId, markdown } from '../src/reference.mjs';
 import { toolEnvironment } from '../src/processes.mjs';
 import { engine } from '../src/sources.mjs';
@@ -16,9 +16,9 @@ const rendered = process.argv[2] === '--rendered';
 const directory = rendered ? 'target/docs-book' : 'target/website-parity';
 const options = { cwd: engine.root, stdio: /** @type {const} */ ('inherit'), env: toolEnvironment() };
 if (!rendered) {
-  execFileSync('python3', ['scripts/docs/check_integrity.py', '--output', directory, '--revision', revision], options);
+  execFileSync('python3', ['scripts/docs/check_integrity.py', '--output', directory, '--revision', pinned], options);
 }
-assert.equal(readFileSync(join(engine.root, directory, 'source-revision.txt'), 'utf8').trim(), revision);
+assert.equal(readFileSync(join(engine.root, directory, 'source-revision.txt'), 'utf8').trim(), pinned);
 
 const headings = 'h1,h2,h3,h4,h5,h6';
 /** @param {string} file */
@@ -137,7 +137,7 @@ for (const path of ['index.html', '404.html']) {
     page.outline.filter(h => h.id).map(h => [h.level, h.id]);
   assert.deepEqual(outline(guide), outline(prior), path);
   // The digests are from the site in the engine's repository, whose start page said "Unreleased".
-  const digest = createHash('sha256').update(guide.text.replace(`${release} · ${revision.slice(0, 8)}`, 'Unreleased · HEAD')).digest('hex');
+  const digest = createHash('sha256').update(guide.text.replace(label, 'Unreleased · HEAD')).digest('hex');
   const reviewed = path === 'index.html' ? '821d4b613915337580a0556d484b5cf1eac4cf8726091e9aba35c1d0c5da9081'
     : '453470bbb06c8fb1e456f50974ea768f7ebfc20276d55abfccd40b502eabc1be';
   console.log(`${path}: ${guide.outline.length} guide headings, ${outline(guide).length} legacy heading IDs, copy ${digest}`);

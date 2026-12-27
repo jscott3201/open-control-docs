@@ -1,12 +1,12 @@
 ---
 // The text of a page. The start page of a project has a layout of its own, with its title inside.
 import MarkdownContent from '@astrojs/starlight/components/MarkdownContent.astro';
-import { base, release, revision } from './guide.mjs';
+import { base, label } from './guide.mjs';
 const { data } = Astro.locals.starlightRoute.entry;
 ---
 {data.layout === 'start' ? (
   <div class="welcome page">
-    <a class="edition" href={`${base}explore/scope/`}>{release} · {revision.slice(0, 8)}</a>
+    <a class="edition" href={`${base}explore/scope/`}>{label}</a>
     <h1 id="_top" tabindex="-1">{data.title}</h1>
     <slot />
   </div>

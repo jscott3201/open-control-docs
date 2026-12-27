@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { git } from './processes.mjs';
-import { engine } from './sources.mjs';
+import { engine, sources } from './sources.mjs';
 
 const manifest = join(engine.root, 'Cargo.toml');
 assert(existsSync(manifest), `No sources of the engine. ${engine.local ? 'Check DOCS_SOURCE_ENGINE' : 'Run: npm run sources'}`);
@@ -12,9 +12,34 @@ if (!engine.local) assert.equal(`v${version}`, engine.tag, 'The tag in pins.json
 
 export const edition = {
   version, tag: engine.tag,
-  // A local checkout for editing can be anywhere, also on commits without a release.
-  revision: engine.local ? git(engine.root, 'rev-parse', 'HEAD') : engine.checkout,
+  // The release's own commit. A local checkout for editing can be anywhere, also on commits without a release.
+  revision: engine.local ? git(engine.root, 'rev-parse', 'HEAD') : engine.commit,
+  // The later commit that the texts come from, if there is one.
+  ...!engine.local && engine.checkout !== engine.commit && { texts: engine.checkout },
   release: `Engine ${version}`,
   checkout: `refs/tags/${engine.tag}`,
   dependency: `tag = "${engine.tag}"`,
 };
+
+/** The commit of this repository that builds the site. */
+export const builder = git('.', 'rev-parse', 'HEAD');
+
+/** The number of the documentation release that is built. Only the job that makes one sets it. An empty
+ * value is a mistake there, and not the same as none. */
+export const documentation = process.env.DOCS_RELEASE;
+assert(documentation === undefined || /^v[1-9]\d*$/.test(documentation), 'DOCS_RELEASE has to be the number of a documentation release, such as v1');
+/** Does a commit from the environment stand in for one of pins.json? */
+export const trial = sources.some(source => source.trial);
+assert(documentation === undefined || !trial, 'A documentation release cannot be built from a trial');
+
+/** @param {string} commit */
+export const short = commit => commit.slice(0, 8);
+
+/** What each page says at its end, and in print: the version of the project, the commit of its texts if
+ * that is a later one, and the documentation release. While someone edits, no commit has the page.
+ * @param {Pick<typeof edition, 'release'|'revision'> & { texts?: string }} of @param {boolean} [editing] */
+export const statements = ({ release, revision, texts }, editing = false) => [
+  editing ? `Local edits based on ${revision}` : `${release} · ${revision}`,
+  ...texts ? [`Text from commit ${short(texts)}, later than the release`] : [],
+  `Documentation: ${editing ? `local edits based on ${short(builder)}` : documentation ?? `not released · ${short(builder)}`}`,
+];

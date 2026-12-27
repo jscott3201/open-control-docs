@@ -6,6 +6,8 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readli
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import pins from '../pins.json' with { type: 'json' };
+import { differences, listing } from '../differences.mjs';
 import { fetchSource } from '../fetch-sources.mjs';
 import { git, gitOutside, toolEnvironment } from '../src/processes.mjs';
 import { checkPin, projectOf, requireCleanCheckout, requirePinned } from '../src/sources.mjs';
@@ -55,6 +57,8 @@ function checkLaterTexts() {
   const root = repository('texts');
   git(root, 'config', 'uploadpack.allowAnySHA1InWant', 'true');
   /** @typedef {Record<string, [mode: string, content: string]|undefined>} Change */
+  // Git gives two commits with the same content in one second the same name, so each has a message of its own.
+  let commits = 0;
   /** @param {string[]} parents @param {Change} change */
   const after = (parents, change) => {
     git(root, 'read-tree', parents[0]);
@@ -64,7 +68,7 @@ function checkLaterTexts() {
       if (entry) git(root, 'update-index', '--add', '--cacheinfo', `${entry[0]},${entry[0] === '160000' ? parents[0] : git(root, 'hash-object', '-w', content)},${path}`);
       else git(root, 'update-index', '--force-remove', path);
     }
-    return identified(root, 'commit-tree', git(root, 'write-tree'), ...parents.flatMap(parent => ['-p', parent]), '-m', 'x');
+    return identified(root, 'commit-tree', git(root, 'write-tree'), ...parents.flatMap(parent => ['-p', parent]), '-m', `commit ${++commits}`);
   };
   /** @param {string} content @returns {[string, string]} */
   const plain = content => ['100644', content];
@@ -110,6 +114,8 @@ function checkLaterTexts() {
     ['a commit beside the release, with its files', after([older], { 'src/lib.rs': plain('released') }), /does not come after the release v1\.2\.3$/],
     ['a correction that starts before the release', after([older], { 'src/lib.rs': plain('released'), 'docs/page.md': plain('x') }), /does not come after the release v1\.2\.3$/],
     ['a changed file outside the folder', after([corrected], { 'src/lib.rs': plain('x') }), /\nsrc\/lib\.rs is not in docs\/$/],
+    ...['crates/a/src/lib.rs', 'Cargo.lock', 'scripts/docs/stage.py', 'tools/golden-gen/goldens/a.json'].map(path => /** @type {[string, string, RegExp]} */ (
+      [`a change of ${path}`, after([corrected], { [path]: plain('x') }), RegExp(`:\n${path.replace('.', '\\.')} is not in docs/$`)])),
     ['a merge that brings in something else', after([corrected, developed], { 'src/lib.rs': plain('new') }), /\nsrc\/lib\.rs is not in docs\/$/],
     ['a merge into the work after the release', after([developed, corrected], {}), /\nsrc\/lib\.rs is not in docs\/$/],
     ['a file renamed out of the folder', after([released], { 'docs/page.md': undefined, 'page.md': plain('page') }), /\npage\.md is not in docs\/$/],
@@ -122,7 +128,7 @@ function checkLaterTexts() {
     ['a link that leads elsewhere', after([released], { 'docs/link.md': ['120000', '../src/lib.rs'] }), /\ndocs\/link\.md is a link, not a plain file$/],
     ['another repository in the folder', after([released], { 'docs/other': ['160000', ''] }), /\ndocs\/other is another repository, not a plain file$/],
     ['another repository in place of the folder', after([released], { 'docs/page.md': undefined, 'docs/run.sh': undefined, 'docs/link.md': undefined, 'docs/site.json': undefined, docs: ['160000', ''] }), /\ndocs is not in docs\/$/],
-    ['a name that a log would read', after([released], { '::error::x\n##[error]y': plain('x') }), /:\n::error::x\\u\{a\}#\\u\{23\}\[error\]y is not in docs\/$/],
+    ['a name that a log would read', after([released], { '::error::x\n##[error]y': plain('x') }), /:\n\\u\{3a\}:error::x\\u\{a\}#\\u\{23\}\[error\]y is not in docs\/$/],
     ['a drawing without the list that has it checked', after([released], { 'docs/site.json': undefined, 'docs/drawing.svg': plain('<svg><script/></svg>') }), /has no docs\/site\.json, which a corrected text needs$/],
     ['many files', after([released], Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`x${i}`, plain('x')]))), /(?:\nx\d+ is not in docs\/){20}\nand 10 more$/],
   ];
@@ -135,6 +141,38 @@ function checkLaterTexts() {
   const merged = after([corrected, developed], {});
   branch(merged);
   assert.doesNotThrow(() => fetched(sourceOf(merged)));
+
+  // What the list of differences says. A corrected line that development has in the same file counts as there.
+  const changedLines = after([released], { 'docs/page.md': plain('new line\n\nshared'), 'docs/new.md': plain('a\nb'), 'docs/list.md': plain('x'), 'docs/run.sh': undefined, 'docs/link.md': undefined });
+  const elsewhere = after([released], { 'docs/page.md': plain('  shared\npage\nmore'), 'docs/new.md': plain('a\nb'), 'docs/link.md': undefined });
+  assert.deepEqual(differences(root, released, changedLines, elsewhere), [
+    { path: 'docs/link.md', state: 'deleted', missing: [] },
+    { path: 'docs/list.md', state: 'new', missing: ['development does not have this file'] },
+    { path: 'docs/new.md', state: 'new', missing: [] },
+    { path: 'docs/page.md', state: 'changed', missing: ['+ new line', '- page'] },
+    { path: 'docs/run.sh', state: 'deleted', missing: ['development still has this file'] },
+  ]);
+  const reordered = after([changedLines], { 'docs/page.md': plain('shared\nnew line') });
+  const missing = (/** @type {string} */ from, /** @type {string} */ to, /** @type {string} */ development) => differences(root, from, to, development).map(entry => entry.missing);
+  assert.deepEqual(missing(changedLines, reordered, elsewhere), [['the same lines as in the release, in another order or number. Compare the file yourself']]);
+  assert.deepEqual(missing(changedLines, reordered, reordered), [[]]);
+  assert.deepEqual(missing(changedLines, after([changedLines], { 'docs/page.md': plain('page') }), elsewhere), [['- shared']], 'The line that is gone in both is no question');
+  assert.deepEqual(differences(root, released, changedLines, changedLines).filter(({ missing }) => missing.length), [], 'Development has everything');
+  assert.deepEqual(differences(root, released, released, elsewhere), []);
+  // The release has no new file, so what was taken out of one is found in its first version.
+  const firstVersion = after([corrected], { 'docs/new.md': plain('kept\nwrong\ngone') });
+  const secondVersion = after([after([firstVersion], { 'docs/page.md': plain('x') })], { 'docs/new.md': plain('kept\nright') });
+  assert.deepEqual(differences(root, released, secondVersion, after([released], { 'docs/new.md': plain('wrong') })).at(0), { path: 'docs/new.md', state: 'new', missing: ['+ kept', '+ right', '- wrong'] });
+  const pinnedTexts = { root, tag: 'v1.2.3', commit: released, checkout: changedLines };
+  assert.deepEqual(listing(pinnedTexts, elsewhere, new Map([['docs/page.md', '/page/']])), [
+    `Texts of ${changedLines} that differ from the release v1.2.3, compared with development at ${elsewhere}.`,
+    '+ is a corrected line that development does not have, and - one that was taken out here and is still there.',
+    'The release does not have a new file, so - counts there from the first version of the file after the release.',
+    '', 'docs/link.md (deleted): no page', '', 'docs/list.md (new): not on the site', '    development does not have this file', '', 'docs/new.md (new): not on the site',
+    '', 'docs/page.md (changed): /page/', '    + new line', '    - page', '', 'docs/run.sh (deleted): no page', '    development still has this file',
+    '', '5 files differ from the release. Development does not have all of 3:', '  docs/list.md', '  docs/page.md', '  docs/run.sh',
+  ]);
+  assert.equal(listing({ ...pinnedTexts, checkout: corrected }, corrected, new Map()).at(-1), '1 file differs from the release. Development has all of it.');
 
   // Only the branch for corrections keeps a commit.
   assert.doesNotThrow(() => fetched(sourceOf(corrected)), 'The branch has moved on');
@@ -319,6 +357,30 @@ try {
     assert.throws(() => taken(variables), /DOCS_TRIAL_ENGINE takes a full commit, for a trial on one's own machine and never in CI/);
   }
   console.log('A trial takes a full commit, and none in CI');
+  /** What a page says of its version, with these variables. @param {Record<string, string>} [variables] @param {string} [change] */
+  const said = (variables, change = 'edition') => JSON.parse(execFileSync(process.execPath, ['--input-type=module', '--eval',
+    `const { edition, statements } = await import('./src/identity.mjs'); console.log(JSON.stringify(statements(${change})))`],
+  { env: { ...toolEnvironment(), CI: '', ...variables }, encoding: 'utf8', stdio: 'pipe' }));
+  const own = git('.', 'rev-parse', 'HEAD').slice(0, 8);
+  assert.equal(said().at(-1), `Documentation: not released · ${own}`);
+  assert.equal(said({ DOCS_RELEASE: 'v12' }).at(-1), 'Documentation: v12');
+  for (const DOCS_RELEASE of ['', 'v0', 'v01', '1', 'v1.0', 'V1', 'v1 ', 'not released']) {
+    assert.throws(() => said({ DOCS_RELEASE }), /DOCS_RELEASE has to be the number of a documentation release, such as v1/, DOCS_RELEASE);
+  }
+  // A trial can be of a later commit, and of the release's own.
+  for (const DOCS_TRIAL_ENGINE of [later, pins.engine.commit]) {
+    assert.throws(() => said({ DOCS_RELEASE: 'v1', DOCS_TRIAL_ENGINE }), /A documentation release cannot be built from a trial/);
+  }
+  // With whatever texts, the version is the release's. A trial shows that with any pins.
+  const engineRelease = `Engine ${pins.engine.tag.slice(1)} · ${pins.engine.commit}`;
+  assert.equal(said()[0], engineRelease);
+  assert.deepEqual(said({ DOCS_TRIAL_ENGINE: later }).slice(0, 2), [engineRelease, `Text from commit ${later.slice(0, 8)}, later than the release`]);
+  assert.deepEqual(said({ DOCS_TRIAL_ENGINE: pins.engine.commit }), [engineRelease, `Documentation: not released · ${own}`]);
+  assert.deepEqual(said({}, `{ release: 'Engine 1.2.3', revision: '${released}', texts: '${later}' }`).slice(0, 2),
+    [`Engine 1.2.3 · ${released}`, `Text from commit ${later.slice(0, 8)}, later than the release`]);
+  assert.deepEqual(said({}, `{ release: 'Engine 1.2.3', revision: '${released}' }, true`),
+    [`Local edits based on ${released}`, `Documentation: local edits based on ${own}`]);
+  console.log('A page names the commit of the release, that of later texts, and the documentation release, if there is one');
   console.log('Pin syntax: another host, a branch, a short commit, missing values and names that are no folder refused');
 } finally {
   rmSync(scratch, { recursive: true, force: true });

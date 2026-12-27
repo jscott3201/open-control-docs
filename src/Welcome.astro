@@ -1,7 +1,7 @@
 ---
 // The start page while the engine has none of its own. With the layout of src/Content.astro, the
 // page brings all of this itself.
-import { base, book, release, revision } from './guide.mjs';
+import { base, book, label } from './guide.mjs';
 const { layout } = Astro.locals.starlightRoute.entry.data;
 const paths = [
   ['CLI', 'Test an economizer', 'Build the command-line tool. Check two temperature inputs and verify the enable signal in warm and cool air.', 'start/install'],
@@ -12,7 +12,7 @@ const paths = [
 {!layout && <div class="welcome">
   <div class="overview">
     <div>
-      <a class="edition" href={`${base}explore/scope/`}>{release} · {revision.slice(0, 8)}</a>
+      <a class="edition" href={`${base}explore/scope/`}>{label}</a>
       <h1 id="_top" tabindex="-1">Run a building control sequence.</h1>
       <p>Test the logic locally or run it inside your Rust application. You supply time and readings. Open Control Engine computes the outputs.</p>
       <a class="start" href={`${base}start/install/`}>Start from source <span aria-hidden="true">→</span></a>

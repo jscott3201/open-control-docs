@@ -4,10 +4,10 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { builder, requireProductionInputs } from './assemble.mjs';
+import { requireProductionInputs } from './assemble.mjs';
 import { checkReferences } from './src/api.mjs';
-import { base, guide, libraryPin, release, revision, section, upgradeFrom, version } from './src/guide.mjs';
-import { edition } from './src/identity.mjs';
+import { base, guide, label, libraryPin, release, revision, section, upgradeFrom, version } from './src/guide.mjs';
+import { builder, documentation, edition, trial } from './src/identity.mjs';
 import { toolEnvironment } from './src/processes.mjs';
 import { engine, sources } from './src/sources.mjs';
 
@@ -85,7 +85,7 @@ export function identity() {
   const rustc = run('rustc', '--version');
   for (const tool of [rustdoc, rustc]) assert.equal(tool.split(' ')[1], pin);
   return {
-    ...edition, builder, base, libraryPin, upgradeFrom,
+    ...edition, builder, ...documentation && { documentation }, ...trial && { trial }, base, libraryPin, upgradeFrom,
     pins: Object.fromEntries(sources.map(({ name, tag, commit, texts }) => [name, { tag, commit, ...texts && { texts } }])),
     astro: JSON.parse(readFileSync('node_modules/astro/package.json', 'utf8')).version,
     starlight: JSON.parse(readFileSync('node_modules/@astrojs/starlight/package.json', 'utf8')).version,
@@ -140,12 +140,12 @@ export function integrate(doc) {
       assert(!html.includes('title="Restricted Visibility"'), `Restricted item in ${file}`);
     }
     const host = /^(src\/)?oce_api\//.test(file);
-    const label = host ? 'Host API: oce-api · other crates are supporting definitions'
+    const scope = host ? 'Host API: oce-api · other crates are supporting definitions'
       : 'Supporting reference · host API: oce-api only';
     const banner = `<nav class="guide-return" aria-label="Open Control Engine" data-revision="${revision}"
       style="padding:.6rem .8rem;margin:.5rem 0 1rem;border-left:4px solid var(--main-color);background:var(--sidebar-background-color);font-size:.95rem">
       <a style="color:inherit;text-decoration:underline;font-weight:bold" href="${base}explore/api/">← Back to the guide</a>
-      · ${label} · ${release} · ${revision.slice(0, 8)}</nav>`;
+      · ${scope} · ${label}</nav>`;
     assert(html.includes('<main>'), file);
     // Rustdoc suppresses the input outline, leaving only a faint border.
     // Keep the source pane's ring inside its horizontal scroll viewport.
