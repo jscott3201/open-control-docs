@@ -57,6 +57,8 @@ function checkLaterTexts() {
   const root = repository('texts');
   git(root, 'config', 'uploadpack.allowAnySHA1InWant', 'true');
   /** @typedef {Record<string, [mode: string, content: string]|undefined>} Change */
+  // Git gives two commits with the same content in one second the same name, so each has a message of its own.
+  let commits = 0;
   /** @param {string[]} parents @param {Change} change */
   const after = (parents, change) => {
     git(root, 'read-tree', parents[0]);
@@ -66,7 +68,7 @@ function checkLaterTexts() {
       if (entry) git(root, 'update-index', '--add', '--cacheinfo', `${entry[0]},${entry[0] === '160000' ? parents[0] : git(root, 'hash-object', '-w', content)},${path}`);
       else git(root, 'update-index', '--force-remove', path);
     }
-    return identified(root, 'commit-tree', git(root, 'write-tree'), ...parents.flatMap(parent => ['-p', parent]), '-m', 'x');
+    return identified(root, 'commit-tree', git(root, 'write-tree'), ...parents.flatMap(parent => ['-p', parent]), '-m', `commit ${++commits}`);
   };
   /** @param {string} content @returns {[string, string]} */
   const plain = content => ['100644', content];
