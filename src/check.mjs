@@ -20,6 +20,12 @@ const deepest = 50;
 /** The cells of all tables of a page. A short row gets all the cells that it lacks, so a small page
  * could make millions of them. */
 const mostCells = 5000;
+/** The characters of all code of a page that gets colours. The time for nested quotes grows with the
+ * square of their length: up to 8 seconds for this many in a shell block, and 29 for twice as many. */
+const mostColoured = 5000;
+/** The languages of a code block. Before a new one, measure it: some contain others and are far slower. */
+const plain = ['plaintext', 'text', 'txt'];
+const languages = ['bash', 'console', 'diff', 'js', 'json', 'markdown', 'md', 'python', 'rust', 'sh', 'sparql', 'toml', 'ts', 'turtle', 'xml', 'yaml', ...plain];
 
 /** Find an element that stands in too many others. @template {object} T @param {T} root
  * @param {(node: T) => readonly T[]|undefined} childrenOf Nothing for text and comments. */
@@ -47,6 +53,9 @@ function checkOptions(meta, length) {
   }
 }
 
+/** The language of a code block, from the class that Markdown gives it. @param {import('./markup.mjs').Element} code */
+const languageOf = code => attribute(code, 'class')?.value.replace(/^language-/, '');
+
 /** Turn a checked tree into the processor's own kind. Its names of attributes are those of HTML.
  * @param {import('./markup.mjs').Parent} parent @param {(comment: string) => string|undefined} optionsOf @returns {Node[]} */
 function convert(parent, optionsOf) {
@@ -55,14 +64,18 @@ function convert(parent, optionsOf) {
   /** @type {string|undefined} */
   let meta;
   for (const node of parent.childNodes) {
-    if (defaultTreeAdapter.isTextNode(node)) nodes.push({ type: 'text', value: node.value });
+    const last = nodes.at(-1);
+    // Without the comment between them, two texts are one. In code, only the first would be shown.
+    if (defaultTreeAdapter.isTextNode(node) && last?.type === 'text') last.value += node.value;
+    else if (defaultTreeAdapter.isTextNode(node)) nodes.push({ type: 'text', value: node.value });
     // Comments end here, those of the author too.
     else if (defaultTreeAdapter.isCommentNode(node)) meta = optionsOf(node.data);
     else if (defaultTreeAdapter.isElementNode(node)) {
       const { class: names, ...properties } = Object.fromEntries(node.attrs.map(({ name, value }) => [name, value]));
       nodes.push({ type: 'element', tagName: node.tagName, children: /** @type {import('hast').ElementContent[]} */ (convert(node, optionsOf)),
         properties: { ...properties, ...names !== undefined && { className: names.split(' ') } },
-        ...node.tagName === 'code' && meta && { data: { meta } } });
+        // From here, Expressive Code takes the language and the options of a block.
+        ...node.tagName === 'code' && { data: { meta, lang: languageOf(node) } } });
       meta = undefined;
     }
   }
@@ -156,11 +169,22 @@ export function pluginsFor(page) {
     if (buried) return report(buried.sourceCodeLocation?.startOffset ?? 0, `more than ${deepest} lists, quotes or elements stand in each other`), [];
     inspect(tree, report);
     inspectEnds(tree, source, report);
+    let coloured = 0;
     for (const element of elements(tree)) {
       const offset = element.sourceCodeLocation?.startOffset ?? 0;
       if (element.attrs.some(({ value }) => value.includes(key))) report(offset, `a tag of <${element.tagName}> does not end in its paragraph`);
       if (/^h[1-6]$/.test(element.tagName)) page.headings.push(lineAt(offset));
       if (element.tagName === 'h1' && page.titles.push(textOf(element).replace(/\s+/g, ' ').trim()) > 1) report(offset, 'a page has only one title');
+      const language = element.tagName === 'code' && languageOf(element);
+      if (language && !languages.includes(language)) report(offset, `a code block cannot have the language ${language}. There are ${languages.join(', ')}`);
+      if (element.tagName === 'code' && element.parentNode && 'tagName' in element.parentNode && element.parentNode.tagName === 'pre') {
+        const [inner] = elements(element);
+        // Expressive Code would show only the text before it.
+        if (inner) report(inner.sourceCodeLocation?.startOffset ?? offset, `<${inner.tagName}> cannot stand in a code block`);
+        const more = !language || plain.includes(language) ? 0 : textOf(element).length;
+        coloured += more;
+        if (coloured > mostColoured && coloured - more <= mostColoured) report(offset, `with this block, the page has ${coloured} characters of code with colours. At most ${mostColoured} are possible. A block of txt has none`);
+      }
       const href = element.tagName === 'a' && attribute(element, 'href');
       if (href) href.value = page.link(href.value, lineAt(offset));
     }

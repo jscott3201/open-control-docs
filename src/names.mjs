@@ -7,8 +7,9 @@ import { markdownToMdast } from 'satteri';
 /** @typedef {import('./sources.mjs').Project} Project */
 /** @typedef {import('satteri').MdastNode} Node */
 
-/** What one page can ask of the build: bytes of its own, and of all the files that it includes. */
-export const limits = { page: 50_000, includes: 100_000 };
+/** What one page can ask of the build: bytes of its own, characters of all the files that it includes,
+ * and elements at the end. */
+export const limits = { page: 50_000, includes: 100_000, finished: 500_000 };
 
 // Any other name for the language would draw the code without colours.
 /** @type {Record<string, string>} */
@@ -43,8 +44,8 @@ const escape = 'To write braces, put a backslash before them';
 const named = meta => /(?:^|\s)names(?:\s|$)/.test((meta ?? '').replace(/"[^"]*"|'[^']*'/g, '""'));
 
 /** Find out where names count. A mistake here cannot let anything through: src/check.mjs reads the
- * page when the names are replaced. @param {string} text @param {(line: number, message: string) => void} report */
-function structure(text, report) {
+ * page when the names are replaced. @param {string} text */
+function structure(text) {
   /** Lines of code that stay as they are. @type {Set<number>} */
   const literal = new Set();
   /** Lines that are a paragraph of their own, outside of lists, quotes and HTML. @type {Set<number>} */
@@ -58,7 +59,6 @@ function structure(text, report) {
   for (let node = nodes.pop(); node; node = nodes.pop()) {
     if ('children' in node) nodes.push(...node.children);
     if (node.type !== 'code' || named(node.meta) || !node.position) continue;
-    if (node.lang === 'names') report(node.position.start.line, 'names has to stand after the language of the code');
     for (let line = node.position.start.line; line <= node.position.end.line; line++) literal.add(line);
   }
   return { literal, alone };
@@ -69,7 +69,7 @@ function structure(text, report) {
  * @param {Map<string, Project>} projects Those that a page can name.
  * @param {(line: number, message: string) => void} report */
 export function replaceNames(source, own, projects, report) {
-  const { literal, alone } = structure(source, report);
+  const { literal, alone } = structure(source);
   let left = limits.includes;
   /** @type {string[]} */
   const result = [];

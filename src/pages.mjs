@@ -61,12 +61,12 @@ export function follow(href, file, { origin, site, section, project, list }) {
 /** Take out the title, which the site writes above the page, and check what is left once more.
  * @param {string} rendered @param {string} site @returns {{ html: string, ids: Set<string> }} */
 export function finishPage(rendered, site) {
-  const tree = parse(rendered);
+  const tree = parse(rendered, undefined, limits.finished);
   tree.childNodes = tree.childNodes.filter(node => !defaultTreeAdapter.isElementNode(node)
     || node.tagName !== 'h1' && attribute(node, 'class')?.value !== 'sl-heading-wrapper level-h1');
   // What counts is what a browser gets: the finished HTML, read again.
   const html = serialize(tree).trim();
-  const result = parse(html);
+  const result = parse(html, undefined, limits.finished);
   inspectFinished(result, site);
   return { html, ids: new Set(['_top', ...[...elements(result)].flatMap(element => attribute(element, 'id')?.value ?? [])]) };
 }

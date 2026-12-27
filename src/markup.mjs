@@ -3,7 +3,7 @@
 // real parser reads the HTML as a browser does: a search for patterns misses capital letters,
 // encoded characters and broken tags.
 import { defaultTreeAdapter, html as standard, parseFragment, serialize } from 'parse5';
-import { codeOf, unseen } from './mistakes.mjs';
+import { codeOf, unseen, unseenInCode } from './mistakes.mjs';
 
 export { serialize };
 /** @typedef {import('parse5').DefaultTreeAdapterTypes.ParentNode} Parent */
@@ -57,7 +57,7 @@ const written = {
     },
     // src/pages.mjs checks where a link leads, because it knows the pages.
     a: { href: anything, ...each('data-footnote-ref data-footnote-backref', present) },
-    code: { class: /^language-[\w+#.-]+$/ },
+    code: { class: /^language-\S+$/ },
     col: { span: number }, colgroup: { span: number },
     details: { open: present },
     input: { type: /^checkbox$/, checked: present, disabled: present },
@@ -109,9 +109,18 @@ function additions(site) {
 /** Text of a page can say anything there. */
 const described = /^aria-[a-z]+$/;
 
-/** Read HTML as a browser reads it in the middle of a page. @param {string} source @param {Report} [report] */
-export function parse(source, report) {
+/** Read HTML as a browser reads it in the middle of a page. An element such as <b> that is not closed is
+ * opened again in each paragraph after it, so a small page could make millions. Counting stops that.
+ * @param {string} source @param {Report} [report] @param {number} [limit] */
+export function parse(source, report, limit = 10_000) {
+  let count = 0;
+  /** @type {typeof defaultTreeAdapter} */
+  const treeAdapter = { ...defaultTreeAdapter, createElement(...element) {
+    if (++count > limit) throw Error(`there are more than ${limit} elements`);
+    return defaultTreeAdapter.createElement(...element);
+  } };
   return parseFragment(defaultTreeAdapter.createElement('div', NS.HTML, []), source, {
+    treeAdapter,
     sourceCodeLocationInfo: true,
     onParseError: report && (error => report(error.startOffset, `broken HTML: ${error.code}`)),
   });
@@ -153,18 +162,17 @@ function inspectElement({ tagName, namespaceURI, attrs, childNodes }, rules, rep
   if (tagName === 'script' && childNodes.length) refuse('is not allowed');
 }
 
-/** Report everything in a page that an author cannot write. @param {Parent} parent @param {Report} report */
-export function inspect(parent, report) {
+/** Report everything in a page that an author cannot write. @param {Parent} parent @param {Report} report @param {boolean} [inCode] */
+export function inspect(parent, report, inCode = false) {
   for (const node of parent.childNodes) {
     const offset = node.sourceCodeLocation?.startOffset ?? 0;
     const texts = defaultTreeAdapter.isTextNode(node) ? [node.value] : defaultTreeAdapter.isElementNode(node) ? node.attrs.map(({ value }) => value) : [];
-    for (const [character] of texts.join('').matchAll(unseen)) {
-      // In a code block, such a character would be copied and not be seen.
-      if (!'\n\t'.includes(character)) report(offset, `the character ${codeOf(character)} cannot be seen, and is not allowed`);
+    for (const [character] of texts.join('').matchAll(inCode ? unseenInCode : unseen)) {
+      if (!'\n\t'.includes(character)) report(offset, `the character ${codeOf(character)} cannot be seen, and is not allowed${inCode ? ' in code' : ''}`);
     }
     if (!defaultTreeAdapter.isElementNode(node)) continue;
     inspectElement(node, written, message => report(offset, message));
-    inspect(node, report);
+    inspect(node, report, inCode || node.tagName === 'code' || node.tagName === 'pre');
   }
 }
 

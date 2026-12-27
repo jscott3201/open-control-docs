@@ -45,7 +45,7 @@ function release(name, files) {
 const pages = [
   { file: 'guide/README.md', address: '/', layout: 'start', description: 'The start.' },
   { pages: [{ label: 'First', file: 'guide/first.md', address: '/start/first/', description: 'The first page.' }] },
-  { label: 'More', pages: [{ label: 'Second', file: 'guide/second.md', address: '/more/second/', description: 'The second page.' }] },
+  { label: 'More', pages: [{ label: 'Second', file: 'guide/second.md', address: '/more/second/', description: 'The second page.' }, { label: 'Code', file: 'guide/code.md', address: '/more/code/', description: 'Code.' }] },
 ];
 const listed = { pages, chapters: ['README.md', 'design.md'], archive: ['old/note.md'], files: ['picture.svg', 'data.json'], unpublished: ['draft.md'] };
 const picture = `<?xml version="1.0" encoding="UTF-8"?>
@@ -103,13 +103,40 @@ git switch --detach refs/tags/{{tag}} # \\{{tag}}
 {{include: src/run.rs}}
 
 {{other.include: README.md}}
+
+<pre><code>git clone <!-- x -->URL</code></pre>
 `;
 const fenced = '# Other\n\n```sh\n{{version}}\n```\n\n<script>alert(1)</script>\n';
+// The same text on a page of the project and on one of this repository. The button of a shell block leaves out comments.
+const blocks = `## Blocks
+
+\`\`\`sh
+# Comment
+git switch "$x" # y
+  # Another
+
+ls
+\`\`\`
+
+\`\`\`bash title="a b"
+cargo build
+\`\`\`
+
+\`\`\`rust title="src/run.rs" {1,3-4}
+use a::{B, c};
+/// Text
+fn main() {
+\tlet s = "x";
+}
+\`\`\`
+
+${['js\n// src/a.js\nlet a = 1;', 'toml {2}\n[a]\nb = "c" # d', 'json\n{ "a": [1, null] }', 'yaml\na: b', 'diff\n+ a\n- b\n c', 'python\ndef f(): return 1', 'txt\na  b', '\n<b>&amp;', 'ts\nlet a: B;', 'md\n# a\n\n~~~js\nlet a;\n~~~']
+    .map(block => `\`\`\`${block}\n\`\`\`\n`).join('\n')}`;
 const run = '//! ```\n//! {{version}} <script>alert(1)</script>\n//! ````\nfn main() {}\n';
 
 const source = release('sample', {
   'docs/site.json': JSON.stringify(listed), 'docs/guide/README.md': '# Start\n\n<div class="paths"><a href="first.md">First</a></div>\n',
-  'docs/guide/first.md': accepted, 'docs/guide/second.md': '# Second&#10;page\n\n## A place\n\n[First](first.md)\n\n## The `oce_api` crate\n',
+  'docs/guide/first.md': accepted, 'docs/guide/second.md': '# Second&#10;page\n\n## A place\n\n[First](first.md)\n\n## The `oce_api` crate\n', 'docs/guide/code.md': `# Code\n\n${blocks}`,
   'docs/README.md': '# Chapters\n', 'docs/design.md': '# Design\n', 'docs/old/note.md': '# Note\n', 'docs/picture.svg': picture,
   'docs/data.json': '{}\n', 'docs/draft.md': '# Draft\n',
   '.gitignore': 'secret.txt\n', 'src/run.rs': run, 'src/bytes.bin': new Uint8Array([0xff, 0xfe, 0]), 'src/delete.sh': 'echo a\u007frm b\n',
@@ -143,6 +170,7 @@ const guide = { origin: 'https://docs.example', site: '/open-control-docs/', sec
 export const collections = { docs: defineCollection({ loader: projectPages(docsLoader(), guide), schema: docsSchema({ extend: z.object({ layout: z.enum(['start']).optional() }) }) }) };
 `);
 write(join(siteRoot, 'src/content/docs/index.md'), '---\ntitle: Home\n---\n:::note\nHome\n:::\n');
+write(join(siteRoot, 'src/content/docs/code.md'), `---\ntitle: Code\n---\n${blocks}`);
 write(join(siteRoot, 'src/content/docs/sample/old.md'), '---\ntitle: Old\n---\nOld\n');
 /** @param {string} name */
 const component = name => fileURLToPath(new URL(`../src/${name}.astro`, import.meta.url));
@@ -225,7 +253,7 @@ try {
     ['an include of text', '{{include: src/run.rs}}', ['{{include: src/bytes.bin}}'], /not valid/],
     ['included files up to a limit', '{{include: src/half.txt}}', ['{{include: src/half.txt}}\n\n{{include: src/half.txt}}', '{{include: src/large.txt}}'], /includes more than 100000|has 120000 bytes/],
     ['no second mistake in a link', '[x]({{file: src/run.rs}})', ['[x]({{nope}})', '[x]({{file: src/missing.rs}}#a)', '<a href="{{nope}}">x</a>'], /unknown name|has no file/],
-    ['the word names only after a language', '```txt names\n{{tag}}\n```', ['```names\n{{tag}}\n```', '``` names\n{{tag}}\n```'], /after the language/],
+    ['the word names only after a language', '```txt names\n{{tag}}\n```', ['```names\n{{tag}}\n```', '``` names\n{{tag}}\n```'], /cannot have the language names\./],
     ['in code only with the word names', '```sh\n{{nope}} {{\n```\n\n    {{nope}}\n\n```sh title="the names here"\n{{nope}}\n```', ['```sh names\n{{nope}}\n```', '```sh title="x" names\n{{nope}}\n```'], /unknown name/],
   ], true);
 
@@ -268,6 +296,10 @@ try {
     ['blocks with nothing to copy', '```sh\n\n\n```\n\n```sh\n# only a comment\n```\n\n```\n```', [], /^/],
     ['only a few options', '```sh title="a (b) c" {1, 2-3} names\n1\n2\n3\n```\n\n```\nx\n```', ['```sh /(a+)+$/\naaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!\n```', '```sh "x"\nx\n```', '```sh frame="none"\nx\n```', "```sh title='x'\nx\n```",
       '```sh ins={1}\nx\n```', '```sh title="x"{1}\nx\n```', '```sh title="a\\\\" title=" {1-900000000} "\nx\n```', '```sh title="a&#10;b"\nx\n```', '```sh showLineNumbers\nx\n```', '~~~sh wrap=false\nx\n~~~'], /cannot have the options/],
+    ['text only', '<pre>a <b>b</b></pre>\n\n<p><code>a <b>b</b></code></p>', ['<pre><code>git clone <b>URL</b> --depth 1</code></pre>', '<pre><code class="language-sh">curl good<span class="sr-only">\nrm x</span></code></pre>'], /cannot stand in a code block/],
+    ['nothing that is copied and not shown', 'a\u200db \u26a0\ufe0f a\u00adb', ['`a\u200bb`', '```sh\necho a\u3164b\n```', '```\na\u{e0041}b\n```', '<code>a&#x200b;b</code>', '<pre>a&shy;b</pre>', '<p><code><b>a\ufeffb</b></code></p>'], /^\d+: the character U\+(?:200B|3164|E0041|AD|00AD|FEFF) cannot be seen, and is not allowed in code/],
+    ['languages that are measured', '```console\n$ x\n```\n\n```turtle\na:b a c:d .\n```', ['```lit\nx\n```', '```rust,ignore\nx\n```', '```c++\nx\n```', '```__proto__\nx\n```', '<pre><code class="language-svelte">x</code></pre>', '`a` <code class="language-astro">x</code>'], /^\d+: a code block cannot have the language \S+\. There are bash, /],
+    ['colours up to a limit', `\`\`\`txt\n${'a\n'.repeat(6000)}\`\`\`\n\n\`\`\`\n${'a\n'.repeat(3000)}\`\`\`\n\n\`\`\`rust\n${'a\n'.repeat(2499)}\`\`\`\n\n\`\`\`sh\nb\n\`\`\``, [`\`\`\`rust\n${'a\n'.repeat(2500)}\`\`\`\n\n\`\`\`sh\nb\n\`\`\`\n\n\`\`\`sh\nb\n\`\`\``, `<pre><code class="language-sh">${'$('.repeat(2501)}</code></pre>`], /characters of code with colours\. At most 5000/],
     ['marks only on its own lines, each once', '```sh {1} {3}\n1\n2\n3\n```', ['```sh {1-900000000}\nx\n```', '```sh {2}\nx\n```', '```sh {0}\nx\n```', '```sh {2-1}\n1\n2\n```', '```sh {1,1}\nx\n```', '```sh {1-2} {2}\n1\n2\n```'], /in order and in the block/],
   ], true);
 
@@ -301,6 +333,11 @@ try {
   checkPage('# Title\n\n<!--line 1-->\n\n<!--\n0-->\n\n<b>\n', /^8: <b> is not closed/);
   checkPage('# Title\n\n<div>\n\nx\n\n<p class="a\n::error::b\u001b[2J&#13;::c">x</p>\n</div>\n', /^7: the character U\+001B cannot be seen/, /^7: the character U\+000D cannot be seen/, '7: <p> cannot have class="a\\u{a}::error::b\\u{1b}[2J\\u{d}::c"', /^8: broken HTML/, /^8: broken HTML/);
   checkPage(`# Title\n\n${'x'.repeat(50_000)}\n`, ' the file has 50010 bytes. At most 50000 are possible');
+  // The runner of GitHub also reads the older form, anywhere in a line.
+  checkPage('# Title\n\n<p class="##[add-mask]word">x</p>\n', '3: <p> cannot have class="#\\u{23}[add-mask]word"');
+  // A browser opens each <b> again in every <p>, which would make millions of them.
+  const reopened = `${Array.from({ length: 3000 }, (_, i) => `<b a${i}>`).join('')}${'<p>x'.repeat(2000)}`;
+  checkPage(`# Title\n\n${reopened}\n`, ' there are more than 10000 elements');
   const table = `${'|a'.repeat(100)}|\n${'|-'.repeat(100)}|\n${'|b\n'.repeat(39)}\n`;
   checkPage(`# Title\n\n${table}${table}`, '45: with this table, the page has 8000 cells. At most 5000 are possible');
   // The last one is well: what stopped the pages before it does not count against it.
@@ -406,6 +443,7 @@ try {
       '<button onclick="x()"></button>', '<button formaction="x"></button>', '<button id="x"></button>', '<button aria-label="x"></button>', '<button data-code="evil"></button>', '<button data-code="echo a\u007fevil"></button>'].map(block)]) {
     assert.throws(() => finishPage(html, guide.site), /after the site's own additions, /, html);
   }
+  assert.throws(() => finishPage(`<p>${Array.from({ length: 3000 }, (_, i) => `<b a${i}>`).join('')}${'<p>x'.repeat(6000)}`, guide.site), /more than 500000 elements/);
   /** Load the pages without Astro. @param {string} processor @param {(text: string, fileURL: URL) => [text: string, fileURL: URL]} [render] What gets rendered in place of the page. */
   const loadPages = async (processor, render) => {
     const store = new Map([['index', {}], ['sample', {}], ['sample/old', {}], ['samples', {}]]);
@@ -423,7 +461,7 @@ try {
     });
   };
   /** @param {string} message */
-  const onEach = message => ({ message: ['README', 'first', 'second'].reduce((text, name) => `${text}\nsample: docs/guide/${name}.md:${message}`, 'Pages that cannot go into the site:') });
+  const onEach = message => ({ message: ['README', 'first', 'second', 'code'].reduce((text, name) => `${text}\nsample: docs/guide/${name}.md:${message}`, 'Pages that cannot go into the site:') });
   await assert.rejects(loadPages('satteri'), onEach(' Astro rendered the page without its check'));
   await assert.rejects(loadPages('satteri', text => [text, new URL('file:///other.md')]), onEach(' Astro rendered the page without its check'));
   await assert.rejects(loadPages('satteri', (_, fileURL) => ['# Another text', fileURL]), onEach('1: the page and what Astro reads of it are not the same'));
@@ -448,15 +486,26 @@ try {
     '#a-heading', '/open-control-docs/sample/more/second/', '/open-control-docs/sample/more/second/#a-place', '#a-heading', '/open-control-docs/sample/docs/design.html#any',
     blob, `https://github.com/owner/other/blob/${other.pinned}/README.md#read`, 'https://example.org/a?b=c#d', '#user-content-fn-1', '/open-control-docs/sample/more/second/', '#footnote-label', '#user-content-fnref-1']);
   const code = main.find('pre').map((_, pre) => $(pre).find('.ec-line').map((_, line) => $(line).text().replace(/\n$/, '')).get().join('\n')).get();
-  assert.deepEqual(code, [`echo '\${{ github.sha }}' {{version}} "<script>alert(1)</script>"`, 'git switch --detach refs/tags/v1.2.3 # {{tag}}', '{{indented}}', run.trimEnd(), fenced.trimEnd()]);
+  assert.deepEqual(code, [`echo '\${{ github.sha }}' {{version}} "<script>alert(1)</script>"`, 'git switch --detach refs/tags/v1.2.3 # {{tag}}', '{{indented}}', run.trimEnd(), fenced.trimEnd(), 'git clone URL']);
   assert.deepEqual(main.find('figure .title').map((_, title) => $(title).text()).get().filter(Boolean), ['src/run.rs', 'other: README.md']);
+  /** The blocks as a reader gets them, with frame, language, colours and button. @param {string} path */
+  const drawn = path => {
+    const page = load(readFileSync(join(siteRoot, 'dist', path, 'index.html'), 'utf8'));
+    page('.expressive-code').find('link, script').remove();
+    return page('.expressive-code').map((_, element) => page.html(element)).get();
+  };
+  const [here, there] = [drawn('sample/more/code'), drawn('code')];
+  assert.equal(here.length, 13);
+  assert.deepEqual(here, there, 'The check changes a code block');
+  assert.match(here[0], /^<div class="expressive-code"><figure class="frame is-terminal .*<pre data-language="sh".*data-code="git switch &quot;\$x&quot; # y\u007fls"/s);
+  assert(new Set(here[2].match(/style="--0:[^"]*"/g)).size > 3, 'Rust has no colours');
   assert.equal(main.find('.sl-heading-wrapper h2#a-heading').length, 1, 'A heading has no link of its own');
   assert.equal(main.find('td[style="text-align: right"] kbd').length, 1);
   assert.equal(main.find('input[type=checkbox][disabled]').length, 2);
   assert.equal(main.find('details p code').text(), '<script>');
   assert.equal(main.find('figure > svg path').attr('d'), 'M0 0L9 9');
   assert.deepEqual(main.find('script').map((_, script) => $(script).attr('src')).get().filter(src => !/^\/open-control-docs\/_astro\/ec\./.test(src)), []);
-  assert.deepEqual($('nav.sidebar a[href*="/sample/"]').map((_, a) => `${$(a).closest('ul').closest('li').find('.group-label').text().trim()}: ${$(a).text().trim()}`).get(), ['Sample 1.2.3: First', 'More: Second']);
+  assert.deepEqual($('nav.sidebar a[href*="/sample/"]').map((_, a) => `${$(a).closest('ul').closest('li').find('.group-label').text().trim()}: ${$(a).text().trim()}`).get(), ['Sample 1.2.3: First', 'More: Second', 'More: Code']);
   const start = built('');
   assert.equal(start('.welcome.page h1#_top').text(), 'Start');
   assert.equal(start('h1').length, 1);

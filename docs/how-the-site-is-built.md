@@ -96,9 +96,13 @@ A project's name in front takes the value of that project: `{{library.tag}}`. It
 * **Code blocks stay as they are written**, because real examples have double braces too, a GitHub workflow for instance. The word `names` after the language, as in ` ```sh names `, turns the names on for one block.
 * **Elsewhere** a backslash writes the braces: `\{{version}}`.
 
-A code block can have three options after its language: `names`, a title as in `title="Cargo.toml"`, and lines to mark as in `{1,3-5}`, in their order. The program that draws the block has more, and some of them can keep it busy for ever, so they are refused.
+A code block can have three options after its language: `names`, a title as in `title="Cargo.toml"`, and lines to mark as in `{1,3-5}`, in their order. The program that draws the block has more, and some of them can keep it busy for ever, so they are refused. A block holds text and no elements. Its language is one of those in [`src/check.mjs`](../src/check.mjs). A new one is a word there, once its time is measured: some languages contain others, and drawing them takes far longer.
 
-A page has at most 50,000 bytes, and the files that it includes have at most 100,000 characters together. Its tables have at most 5,000 cells, and no more than 50 elements stand in each other.
+The copy button of a shell block leaves out every line that starts with `#`, also inside a here-document, where it is no comment. So a page does not show a here-document with such a line.
+
+A page has at most 50,000 bytes, and the files that it includes have at most 100,000 characters together. Its tables have at most 5,000 cells, it has at most 10,000 elements, and no more than 50 of them stand in each other.
+
+The code of a page that gets colours has at most 5,000 characters, included files too. That is three times what the longest page needs today. A file without a known ending and a block of `txt` have no colours and do not count. The time to draw grows with the square of nested quotes. The slowest page that we found, made for that, takes 8 seconds, and one with ordinary code of that size less than one. Twice the characters took 29. What is left is a pull request with very many such pages. The time limit of the job, 20 minutes, stops that.
 
 ### HTML in a page
 
@@ -108,7 +112,7 @@ A page can use HTML for what Markdown cannot say, such as a drawing or a key: `<
 * **Drawings:** `svg` with shapes and text. Its colours come from the site.
 * **Classes:** those that the site offers. `start` makes a button of a link, `paths` a row of cards, `label` a small heading; `wire`, `symbol` and `port` colour a drawing.
 
-So there are no scripts, no attributes that hold code, no frames, forms or styles, no `meta` and no `base`, and nothing that loads something. Images are refused too, until a page needs one. An address in a link starts with `https://` or leads to a page. An element that is opened has to be closed. Control characters and marks that turn the direction of the text are refused as well: in a command they would be copied with the rest, and nobody would see them.
+So there are no scripts, no attributes that hold code, no frames, forms or styles, no `meta` and no `base`, and nothing that loads something. Images are refused too, until a page needs one. An address in a link starts with `https://` or leads to a page. An element that is opened has to be closed. Control characters and marks that turn the direction of the text are refused as well: in a command they would be copied with the rest, and nobody would see them. In code, so is every other character that is not shown, such as a space of no width. Prose can have those, because some languages and emoji need them.
 
 An `id` has letters, digits and `-`. A heading gets its own from its text, and can have any that the site does not use itself: `_top` and those that start with `starlight__` are refused.
 
@@ -117,7 +121,7 @@ A parser that works like a browser's reads the rendered page, because a search i
 1. **In the middle of Astro's own rendering**, in `src/check.mjs`. Astro reads the Markdown once. Before Starlight and Expressive Code add their parts, the check takes the result, reads it with the parser, checks it, and puts the checked tree in its place. So what is checked is what is written. A check that read the Markdown for itself, with other settings, could see code where the site shows HTML. If the check did not run, or Astro read something else than the page, the build stops.
 2. **At the end**, on the HTML that a reader gets. The rules for an author still hold everywhere, except in the parts that the site adds: a code block's frame with its copy button, and the link beside a heading. They stand in elements with a class that the first check refuses to an author, and each has a short list of its own. A copy button can copy only lines that its block shows.
 
-A page has no part in how its mistakes are shown. The marks that lead to a line have a new random key for each page, and `src/mistakes.mjs` writes every message on one line, without control characters. GitHub would read a line that starts with `::` as a command.
+A page has no part in how its mistakes are shown. The marks that lead to a line have a new random key for each page, and `src/mistakes.mjs` writes every message on one line, without control characters. GitHub would read a line that starts with `::` as a command, and `##[` anywhere in a line. Messages about the engine's chapters and its landing page take the same way. What does not: the output of the project's own programs, such as its documentation script and Cargo, and what the tests print when a chapter fails.
 
 ### The engine and the library
 
