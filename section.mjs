@@ -39,8 +39,10 @@ export function requireCheckout(folder) {
 /** The commit of this repository that the workflow of a project calls. @param {string} folder */
 export function calledCommit(folder) {
   const files = git(folder, 'ls-tree', '-z', '-l', 'HEAD', '--', workflows).split('\0').filter(Boolean).flatMap(entry => {
-    const [, kind, object, size, path] = entry.match(/^\d+ (\w+) ([0-9a-f]+) +(\d+|-)\t(.*)$/s) ?? stop([`Git gave an entry of another form: ${entry}`]);
-    return kind === 'blob' && /\.ya?ml$/.test(path) ? [{ object, size: Number(size), path }] : [];
+    const [, mode, kind, object, size, path] = entry.match(/^(\d+) (\w+) ([0-9a-f]+) +(\d+|-)\t(.*)$/s) ?? stop([`Git gave an entry of another form: ${entry}`]);
+    if (kind !== 'blob' || !/\.ya?ml$/.test(path)) return [];
+    ensure(mode !== '120000', `${path} has to be a file, not a link`);
+    return [{ object, size: Number(size), path }];
   });
   ensure(files.length <= limits.files, `${workflows} has ${files.length} workflow files. At most ${limits.files} are possible`);
   /** Each commit with the first place that names it. @type {Map<string, string>} */

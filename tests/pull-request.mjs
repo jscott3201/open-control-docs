@@ -49,12 +49,14 @@ function checkCalledCommit() {
   /** @param {string} line */
   const job = line => `on: pull_request\njobs:\n  docs:\n    ${line}\n    with:\n      section: engine\n`;
   const good = job(`uses: ${called}@${a}`);
-  for (const files of [
+  /** @type {Record<string, string>[]} */
+  const accepted = [
     { 'gate.yml': good }, { 'gate.yaml': good }, { 'gate.yml': good.replaceAll('\n', '\r\n') },
     { 'gate.yml': job(`uses: ${called}@${a} # v1`) },
     { 'gate.yml': good, 'other.yml': good, 'none.yml': 'on: push\n', 'notes.md': `uses: ${called}@${b}\n` },
     { 'gate.yml': `# uses: ${called}@main\n${good}` },
-  ]) assert.equal(read(files), a, JSON.stringify(files));
+  ];
+  for (const files of accepted) assert.equal(read(files), a, JSON.stringify(files));
 
   /** @type {[Record<string, string>, RegExp][]} */
   const refused = [
