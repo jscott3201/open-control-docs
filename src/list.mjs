@@ -26,7 +26,7 @@ export const chapterAddress = file => `/${file.replace(/(^|\/)README\.md$/, '$1i
 const isRecord = value => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** Read JSON, and refuse a key that is there twice: JSON.parse takes the last one without a word. @param {string} text @returns {unknown} */
-function parseList(text) {
+export function parseList(text) {
   const data = JSON.parse(text);
   /** The keys of each object that is open. @type {Set<string>[]} */
   const open = [];

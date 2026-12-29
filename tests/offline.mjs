@@ -29,7 +29,7 @@ try {
     await route.fulfill({ path: join(root, path) });
   });
   await page.goto(origin + site);
-  await page.locator('main').getByRole('link', { name: 'Open Control Engine' }).click();
+  await page.locator('main').getByRole('link', { name: 'Run a sequence' }).click();
   await page.waitForURL(origin + base);
   await page.goto(`${origin}${book}architecture.html#the-crate-map`);
   assert.equal(await page.locator('#the-crate-map:target').count(), 1, 'Broken bookmark');

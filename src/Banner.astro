@@ -1,8 +1,11 @@
 ---
 import Banner from '@astrojs/starlight/components/Banner.astro';
-import { edition, statements } from './identity.mjs';
+import { documented } from './identity.mjs';
+const { section } = Astro.locals;
+const editing = import.meta.env.DEV;
+// Pagefind takes the section for its filter from here, although it leaves the line itself out.
 ---
 <Banner />
-<p class="print-identity" data-pagefind-ignore>
-  {statements(edition, import.meta.env.DEV).join(' · ')}
+<p class="print-identity" data-pagefind-ignore data-pagefind-filter={section && `Section:${section.name}`}>
+  {[...section?.statements(editing) ?? [], documented(editing)].join(' · ')}
 </p>

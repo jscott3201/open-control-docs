@@ -1,9 +1,9 @@
 // The one place that knows where the sources of a project are. Everything that the site takes
 // from a project comes from a checkout of the commit that pins.json names for it.
 import assert from 'node:assert/strict';
-import { existsSync, lstatSync, readFileSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
-import { stop } from './mistakes.mjs';
+import { ensure, stop } from './mistakes.mjs';
 import { git } from './processes.mjs';
 
 /** An entry of pins.json. `commit` is the tag's own. `texts` is a later one, if texts of the release were
@@ -38,7 +38,22 @@ export function checkPin(name, pin) {
   return { repository, tag, commit, ...texts && { texts } };
 }
 
-const pins = JSON.parse(readFileSync('pins.json', 'utf8'));
+/** The entries of a file like pins.json, which has under 1,000 bytes today. checkPin() looks at each of them.
+ * @param {string} file @returns {Record<string, Partial<Pin>|undefined>} */
+export function readPins(file) {
+  const { size } = statSync(file);
+  ensure(size <= 10_000, `${file} has ${size} bytes. At most 10000 are possible`);
+  let pins;
+  try {
+    pins = JSON.parse(readFileSync(file, 'utf8'));
+  } catch (error) {
+    stop([`${file}: ${/** @type {Error} */ (error).message}`]);
+  }
+  ensure(typeof pins === 'object' && pins !== null && !Array.isArray(pins), `${file} has to be an object with an entry for each project`);
+  return pins;
+}
+
+const pins = readPins('pins.json');
 
 /** For editing with `npm run dev`, DOCS_SOURCE_ENGINE can name a local checkout of the engine. For a
  * trial build of a correction before it is merged, DOCS_TRIAL_ENGINE can name its commit.

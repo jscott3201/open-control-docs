@@ -1,0 +1,31 @@
+---
+// The versions of the three projects. src/releases.mjs makes the rows from the pins. The roles are those that
+// the elements have. Some browsers forget them when a style changes how a table is laid out.
+interface Props { rows: import('./releases.mjs').Row[] }
+const { rows } = Astro.props;
+---
+<table class="versions" role="table">
+  <thead role="rowgroup">
+    <tr role="row"><th scope="col" role="columnheader">Project</th><th scope="col" role="columnheader">Version</th><th scope="col" role="columnheader">Documentation</th></tr>
+  </thead>
+  <tbody role="rowgroup">
+    {rows.map(({ title, release, names, documentation }) => (
+      <tr role="row">
+        <th scope="row" role="rowheader">{title}</th>
+        <td role="cell">
+          {release ? <><a href={release.href}>{release.version}</a> · commit <code>{release.commit}</code></> : 'Not yet on this site'}
+          {names.length > 0 && (
+            <ul>
+              {names.map(({ text, href, commit, differs, note }) => (
+                <li class:list={{ differs }}>
+                  Made with <a href={href}>{text}</a> · commit <code>{commit}</code>{note && '. '}{differs ? <strong>{note}</strong> : note}
+                </li>
+              ))}
+            </ul>
+          )}
+        </td>
+        <td role="cell"><a href={documentation.href}>{documentation.text}</a>{release && !documentation.here && ', not yet on this site'}</td>
+      </tr>
+    ))}
+  </tbody>
+</table>

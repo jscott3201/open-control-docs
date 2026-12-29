@@ -58,8 +58,24 @@ site-search [data-open-modal] > kbd { display: none !important; }
 /* A past decision needs a check against the current contract: Starlight's caution, without a title. */
 .history { border-inline-start: .25rem solid var(--sl-color-orange); padding: .8rem 1rem; background: var(--sl-color-orange-low); color: var(--sl-color-white); }
 .history a { color: var(--sl-color-orange-high); }
+/* The start page of the site. Starlight writes its title, in a panel of its own. */
+.welcome.all { padding-block: 0; }
+.versions code { white-space: nowrap; }
+.versions ul { margin: .5rem 0 0; padding-inline-start: 1.1rem; }
+.versions .differs { border-inline-start: .25rem solid var(--sl-color-orange); padding: .4rem .6rem; background: var(--sl-color-orange-low); color: var(--sl-color-white); }
+.versions .differs a { color: var(--sl-color-orange-high); }
+/* The filter of the search stands on a line of its own above the results, which keep their full width. */
+#starlight__search .pagefind-ui__drawer { gap: 0; }
+#starlight__search .pagefind-ui__filter-panel { flex: 1 0 100%; }
+#starlight__search .pagefind-ui__filter-block { padding: .4rem 0; }
+#starlight__search .pagefind-ui__filter-group { flex-flow: row wrap; gap: .2rem 1.25rem; padding-top: .3rem; }
+#starlight__search .pagefind-ui__filter-label { padding-block: .3rem; }
+#starlight__search .pagefind-ui__filter-checkbox { border-color: var(--sl-color-gray-3); }
+#starlight__search .pagefind-ui__results-area { margin-top: 0; }
 .print-identity { display: none; }
 @media print {
+  .welcome.all .sl-heading-wrapper { break-after: avoid; }
+  .versions tr, .paths a { break-inside: avoid; }
   .print-identity { display: block; font: 600 10pt var(--__sl-font-mono); overflow-wrap: anywhere; break-after: avoid; }
   header, .sidebar, .right-sidebar-container, .guide-end, .chapter-links { display: none !important; }
   /* Paper drops the button's ground. */
@@ -75,6 +91,12 @@ site-search [data-open-modal] > kbd { display: none !important; }
   .welcome figure { padding-inline: .7rem; }
 }
 @media (max-width: 50rem) {
+  /* A phone is too narrow for three columns, so the cells of a row stand below each other. The roles in
+     src/Versions.astro keep it a table for a screen reader. */
+  .versions :is(tbody, tr, th, td) { display: block; }
+  .versions thead { position: absolute; clip-path: inset(50%); }
+  .versions tr { padding-block: .8rem; border-bottom: 1px solid var(--sl-color-gray-5); }
+  .versions :is(th, td) { padding: .15rem 0; border: 0; margin: 0; }
   .paths { grid-template-columns: 1fr; gap: 1rem; }
   .welcome figure { margin-top: 1rem; }
   .welcome h2 { margin-top: 2rem; }

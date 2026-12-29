@@ -67,7 +67,25 @@ Such a line is a question and no mistake. `development` may have changed the sen
 
 A project can have a pin before it has a section here. Then pages of the other projects can use its names, and nothing else is taken from it.
 
-The table of versions on the start page is written from `pins.json` and from the pins that the releases themselves carry. If the library's own pin of the engine names another version than ours, the table says so.
+### The table of versions
+
+The table on the start page is written from `pins.json` and from the pins that the library's release carries. `src/releases.mjs` reads them from the pinned commit:
+
+| File of the library | What the table takes |
+| -- | -- |
+| `ENGINE_PIN` | The commit of the engine |
+| `registry.json` | The version of the engine at that commit, `engine_version` |
+| `routines/ontology/ontology-pins.json` | The release and the commit of the ontology, `oco` |
+
+The build refuses a file that is missing, too large, a link to a place outside of the project or damaged, and a value of another form. The message names the file.
+
+What the table says of a version that the library names, compared with the one in `pins.json`:
+
+* **Another version:** "Another version than on this site", in bold on a coloured ground, with the version here.
+* **The same version at another commit:** that it is not the commit of the release. The library can move to a new engine shortly before the engine's release, so this is common.
+* **The same commit:** that it is the same release.
+
+A project without a pin, such as the ontology today, is "Not yet on this site". A project without a section has a link to the documentation that is live today, also from `src/releases.mjs`.
 
 ## What a project hands over
 
@@ -207,7 +225,13 @@ A page runs nothing: it is Markdown, not MDX, so it has no components, imports o
 
 ## Sections
 
-Each section has its own left column, set for each page by Starlight's route data hook. The search covers the whole site and can be narrowed to a section. The footer of every page names the version of its section with the release's commit, and the documentation release. If the texts come from a later commit, it says so and names that one too. A printed page has the same in its first line. The header of the Rust reference names the version and the release's commit, and nothing else, because nothing else is in it.
+Each section has its own left column, set for each page by Starlight's route data hook. Starlight's settings know only one column, so `src/sections.mjs` lists the sections, and each is a group in that column. `src/section.ts` finds the section of a page from its address and leaves only the entries of that group. The links to the page before and after stop at the end of a section too. A new section is a new entry in that list.
+
+The search covers the whole site and can be narrowed to a section. Each page names its section for Pagefind's filter, `Section`. The start page is in the search and in no section. The Rust reference has a search of its own.
+
+The start page leads to the three projects and has [the table of versions](#the-table-of-versions). It and the page for a wrong address belong to no section, so they have no left column, and their footer names only the documentation release.
+
+The footer of every page in a section names the version of its section with the release's commit, and the documentation release. If the texts come from a later commit, it says so and names that one too. A printed page has the same in its first line. The header of the Rust reference names the version and the release's commit, and nothing else, because nothing else is in it.
 
 Until there is a documentation release, the footer says `Documentation: not released`, with the commit of this repository. The job that makes a release sets `DOCS_RELEASE=v1`, and the footer says `Documentation: v1`. An empty value or another form stops the build, and so does a trial. `dist/build.json` has the number as `documentation`, and the job that packs the file for a release has to refuse a site without it. A build never starts from a changed checkout, so the commit is always the one that the pages come from. `npm run dev` says `local edits based on` in front of it.
 

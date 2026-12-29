@@ -1,16 +1,19 @@
 ---
 import Footer from '@astrojs/starlight/components/Footer.astro';
 import ThemeSelect from '@astrojs/starlight/components/ThemeSelect.astro';
-import { base } from './guide.mjs';
-import { edition, statements } from './identity.mjs';
-const [version, ...others] = statements(edition, import.meta.env.DEV);
+import { site } from './guide.mjs';
+import { documented } from './identity.mjs';
+const { section } = Astro.locals;
+const editing = import.meta.env.DEV;
+const [version, ...others] = section?.statements(editing) ?? [];
+const start = Astro.url.pathname === site;
 ---
 <Footer />
 <div class="guide-end">
-  <a href={base}>Guide home</a>
-  <a href={`${base}toc.html`}>Engineering contents</a>
-  <a href={`${base}explore/scope/`}>{version}</a>
-  {others.map(text => <span>{text}</span>)}
+  {section?.links.map(({ text, href }) => <a href={href}>{text}</a>)}
+  {!start && <a href={site} data-pagefind-ignore>All projects</a>}
+  {section && <a href={section.about}>{version}</a>}
+  {[...others, documented(editing)].map(text => <span>{text}</span>)}
   <div class="mobile-theme"><ThemeSelect /></div>
 </div>
 <script>
