@@ -24,6 +24,7 @@ const indexed = new Set();
 /** @type {Map<string,string>} */
 const redirects = new Map();
 // Pages are named by their path in the site, such as engine/docs/architecture.html.
+assert(files.has(`${section}reference/index.html`), 'The site adds a link to this page');
 for (const file of files) {
   if (!file.endsWith('.html')) continue;
   const $ = load(readFileSync(`dist/${file}`));

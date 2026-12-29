@@ -71,6 +71,16 @@ export function finishPage(rendered, site) {
   return { html, ids: new Set(['_top', ...[...elements(result)].flatMap(element => attribute(element, 'id')?.value ?? [])]) };
 }
 
+/** The address that a page of this repository gets. Its front matter can write it in any way that leads
+ * there, with .. or with encoded characters. @param {string} id */
+function placeOf(id) {
+  let path = id;
+  try {
+    path = decodeURI(id);
+  } catch { /* Astro takes it as it is, too. */ }
+  return normalize(`/${path}/`);
+}
+
 /** Load the pages of a project into its section. This repository can have none there: one of them would
  * be a second source for an address, or a page that is in no list.
  * @param {import('astro/loaders').Loader} own The loader of this repository's pages. @param {Guide} guide
@@ -84,9 +94,11 @@ export function projectPages(own, guide) {
     async load(context) {
       await own.load(context);
       const { config, parseData, renderMarkdown, store } = context;
-      const strangers = store.values().filter(({ id }) => `${id}/`.startsWith(section));
+      const strangers = store.values().map(({ id, filePath }) => ({ filePath, address: placeOf(id) }))
+        // Where capitals do not count, an address that differs only in them is the same.
+        .filter(({ address }) => address.toLowerCase().startsWith(`/${section}`));
       if (strangers.length) {
-        stop(strangers.map(({ id, filePath }) => `${filePath}: the address /${id}/`),
+        stop(strangers.map(({ filePath, address }) => `${filePath}: the address ${address}`),
           `The pages below /${section} come from ${listFile} of the project ${name}. Take these files out of this repository:`);
       }
       /** @type {{ file: string, line?: number, message: string }[]} */

@@ -181,6 +181,8 @@ const guide = { origin: 'https://docs.example', site: '/open-control-docs/', sec
 export const collections = { docs: defineCollection({ loader: projectPages(docsLoader(), guide), schema: docsSchema({ extend: z.object({ layout: z.enum(['start']).optional() }) }) }) };
 `);
 write(join(siteRoot, 'src/content/docs/index.md'), '---\ntitle: Home\n---\n:::note\nHome\n:::\n');
+// The one that Starlight has for a wrong address has a hero.
+write(join(siteRoot, 'src/content/docs/404.md'), '---\ntitle: Not found\ntemplate: splash\n---\nNot found\n');
 write(join(siteRoot, 'src/content/docs/code.md'), `---\ntitle: Code\n---\n${blocks}`);
 write(join(siteRoot, 'src/content/docs/forms.md'), ordinary(forms));
 write(join(siteRoot, 'src/content/docs/start.md'), ordinary(startPage, 'layout: start\ntemplate: splash\nhero: {}\n'));
@@ -531,14 +533,19 @@ sample: docs/guide/named.md:7: the Rust reference has no page oce_api/struct.Mis
   write(beside, '---\ntitle: Beside\n---\nBeside\n');
   git(project.root, 'clean', '--quiet', '--force', 'docs');
   await sync(siteConfig(list));
-  const second = '---\ntitle: Second source\n---\nText\n';
-  for (const [file, address] of [['sample/start/first.mdx', 'sample/start/first'], ['sample/index.md', 'sample'], ['sample/old.md', 'sample/old']]) {
+  /** @type {[file: string, address: string, slug?: string][]} */
+  const strangers = [['sample/start/first.mdx', '/sample/start/first/'], ['sample/index.md', '/sample/'], ['sample/old.md', '/sample/old/'], ['Sample/start/first.md', '/sample/start/first/'],
+    // A page can name its address itself. The folder says nothing then.
+    ...['sample/start/first', './sample/start/first', 'x/../sample/start/first', '../sample/start/first', '/sample/extra', '//sample//extra/', 'sample/', 'x/..//sample', '"%73ample/start/first"', '"%73ample/extra"'].map(slug =>
+      /** @type {[string, string, string]} */ (['named.md', slug.includes('first') ? '/sample/start/first/' : slug.includes('extra') ? '/sample/extra/' : '/sample/', slug])),
+    ['named.md', '/Sample/start/first/', 'Sample/start/first'], ['named.md', '/SAMPLE/', 'SAMPLE']];
+  for (const [file, address, slug] of strangers) {
     const path = join(siteRoot, 'src/content/docs', file);
-    write(path, second);
-    await assert.rejects(sync(siteConfig(list)), { message: `The pages below /sample/ come from docs/site.json of the project sample. Take these files out of this repository:\nsrc/content/docs/${file}: the address /${address}/` });
+    write(path, `---\ntitle: Second source\n${slug ? `slug: ${slug}\n` : ''}---\nText\n`);
+    await assert.rejects(sync(siteConfig(list)), { message: `The pages below /sample/ come from docs/site.json of the project sample. Take these files out of this repository:\nsrc/content/docs/${file}: the address ${address}` }, slug);
     rmSync(path);
   }
-  console.log('A page of this repository beside the section of a project accepted; in it, at the address of another page or at its own: refused');
+  console.log('A page of this repository beside the section of a project accepted; in it, at the address of another page or at its own, however it is written: refused');
 
   // And a real site, built from the accepted examples.
   await build(siteConfig(list));
@@ -610,10 +617,15 @@ sample: docs/guide/named.md:7: the Rust reference has no page oce_api/struct.Mis
   // A directive is refused in a page of the project, and still works in one of this repository.
   assert.equal(load(readFileSync(join(siteRoot, 'dist/index.html'), 'utf8'))('main aside.starlight-aside').length, 1);
 
+  // The site shows no hero but that of a start page. Without a message, this page would have no title.
+  write(beside, '---\ntitle: Beside\nhero:\n  title: Large\n---\nBeside\n');
+  await assert.rejects(build({ ...siteConfig(list), logLevel: 'silent' }), /The page samples\/first has the field hero, which this site shows only in the layout start/);
+  rmSync(beside);
+
   // Astro only warns when two pages have one address, and drops one.
   write(join(siteRoot, 'src/pages/sample/start/first/index.astro'), '<p>x</p>\n');
   await assert.rejects(build(siteConfig(list)), /sample\/start\/first/);
-  console.log(`Two pages at one address: refused\nA site built from the accepted examples of ${project.name}: names, links, code, headings, left column and start page`);
+  console.log(`A hero outside of a start page: refused\nTwo pages at one address: refused\nA site built from the accepted examples of ${project.name}: names, links, code, headings, left column and start page`);
 } finally {
   rmSync(scratch, { recursive: true, force: true });
   rmSync(siteRoot, { recursive: true, force: true });

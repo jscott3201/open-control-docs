@@ -55,9 +55,18 @@ A page of the guide stands at its own address, and a mistake in it shows in the 
 git ls-remote https://github.com/jscott3201/open-control-engine 'refs/tags/v0.14.0^{}'
 ```
 
-1. Change both values, take out `texts` if it is there, and run `npm run sources`.
-2. Review `src/cited.mjs`, which has what the engine's guide says about the library and about upgrading.
-3. Run `npm run verify` and `npm run commands`.
+1. Change both values and take out `texts` if it is there. For corrected texts of the same release, change only `texts`.
+2. Commit, and run `npm run verify` and `npm run commands`.
+3. Where a check stops because the engine's pages say something new, read the page and update what repeats it here:
+
+   | File | What it repeats |
+   | -- | -- |
+   | `src/cited.mjs` | The version, the one before it, and the library's content id |
+   | `tests/commands.mjs` | The commands of the guide, which `npm run commands` runs |
+   | `tests/install.mjs` | The code blocks of "Embed with Rust", with their number and order |
+   | `tests/prose.mjs` | Sentences about the checkout, the version and the scope |
+   | `tests/parity.mjs` | The digest of the start page's text. Compare the words before you record a new one. |
+   | `tests/production.mjs` | Two headings, on "Build from source" and "Test an economizer", and the names of links that it follows |
 
 ## How it fits together
 

@@ -40,7 +40,7 @@ The build fetches exactly these commits, with the history since the release, and
 
 So the code is always the release's own: the commands that a reader follows, and the Rust reference.
 
-A correction to the texts of a released version is a pull request into that branch, which starts at the tag. After the merge, `texts` names the commit that the branch has then.
+A correction to the texts of a released version is a pull request into that branch, which starts at the tag. After the merge, `texts` names the commit that the branch has then. The same change here updates [what repeats the engine's pages](../README.md#move-the-pin-to-a-new-release).
 
 * **The branch stays, and it is protected** against deletion and against force pushes. The site can only be built again while the commit exists.
 * **Each correction also goes into `development`**, in a pull request of its own, and the two link each other. Otherwise the next release loses it. If `development` does not need it, the pull request says why.
@@ -170,7 +170,13 @@ A page has no part in how its mistakes are shown. The marks that lead to a line 
 
 ### The engine and the library
 
-The engine's pages stand in its `docs/guide/`, and its `docs/site.json` lists them with the chapters. This repository has no page in a section of a project: the build refuses one below `src/content/docs/engine/`, because its address would have two sources, or the page would be in no list. The site itself adds one line, on "Engineering reference": the link to the page that prints all chapters, which only the site has.
+The engine's pages stand in its `docs/guide/`, and its `docs/site.json` lists them with the chapters. What this repository has below `/engine/` is made from them: `src/pages/engine/reference/[slug].astro` writes the chapters, their contents, the page that prints them all and the Quickstart. It has no text of its own there. So the build refuses a page in `src/content/docs/` with an address in the section, whether from its folder or from its `slug`: the address would have two sources, or the page would be in no list.
+
+The site adds two things to the text of a page. The layout `start` puts the version above the title, as a link to "Release scope". "Engineering reference" ends with a link to the page that prints all chapters, which only the site has.
+
+`src/Hero.astro` is empty for the layout `start`, because that page brings its own title and picture. The build stops at any other page with the field `hero`, which would lose its title.
+
+Some tests repeat what the engine's pages say, so that the pages and the tests cannot share a mistake. When the pin or `texts` moves, they can need an update: [the README](../README.md#move-the-pin-to-a-new-release) lists them.
 
 The library's pages are written by its own generator into a folder that is not tracked. The build runs it at the pinned commit, and it writes the same kind of list.
 

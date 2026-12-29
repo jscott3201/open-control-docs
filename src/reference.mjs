@@ -66,7 +66,7 @@ with tempfile.TemporaryDirectory() as directory:
     ensure(route, `The example links to ${node.attribs.href}, which is no chapter`);
     node.attribs.href = base + route.path;
   });
-  return { example, landing: landing(read(landingPage)), quickstart: intro.html() };
+  return { landing: landing(read(landingPage)), quickstart: intro.html() };
 }
 
 /** Check the engine's landing page, and lead its links into the site. @param {string} text */
