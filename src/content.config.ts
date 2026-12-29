@@ -7,7 +7,7 @@ import { projectPages } from './pages.mjs';
 
 export const collections = {
   docs: defineCollection({
-    loader: guide ? projectPages(docsLoader(), guide) : docsLoader(),
+    loader: projectPages(docsLoader(), guide),
     // A page of a project can have a layout of its own, from the list in src/list.mjs.
     schema: docsSchema({ extend: z.object({ layout: z.enum(['start']).optional() }) }),
   }),

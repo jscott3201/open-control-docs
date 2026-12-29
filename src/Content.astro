@@ -1,8 +1,9 @@
 ---
 // The text of a page. The start page of a project has a layout of its own, with its title inside.
 import MarkdownContent from '@astrojs/starlight/components/MarkdownContent.astro';
-import { base, label } from './guide.mjs';
-const { data } = Astro.locals.starlightRoute.entry;
+import { base, chapterIndex, label } from './guide.mjs';
+const { data, id } = Astro.locals.starlightRoute.entry;
+// Only the site has the page that prints all chapters, so the engine's list of them cannot link to it.
 ---
 {data.layout === 'start' ? (
   <div class="welcome page">
@@ -10,4 +11,9 @@ const { data } = Astro.locals.starlightRoute.entry;
     <h1 id="_top" tabindex="-1">{data.title}</h1>
     <slot />
   </div>
-) : <MarkdownContent><slot /></MarkdownContent>}
+) : (
+  <MarkdownContent>
+    <slot />
+    {id === chapterIndex && <p><a href={`${base}print.html`}>Print all chapters</a></p>}
+  </MarkdownContent>
+)}

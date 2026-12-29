@@ -10,8 +10,7 @@ site-search [data-open-modal] > kbd { display: none !important; }
 .sl-markdown-content { overflow-wrap: anywhere; }
 .sl-markdown-content pre { overflow-wrap: normal; }
 .welcome { padding-block: clamp(1rem, 4vw, 4rem) 0; }
-.overview, .paths { display: grid; gap: 1.2rem; }
-.overview { grid-template-columns: 1.1fr 1fr; gap: 6%; align-items: center; }
+.paths { display: grid; gap: 1.2rem; }
 .welcome h1 { font-size: clamp(2.25rem, 4.8vw, 4.25rem); font-weight: 600; letter-spacing: -.03em; line-height: 1.04; margin: 1rem 0; }
 .welcome p { font-size: 1.16rem; line-height: 1.6; }
 .edition, .label { font: 500 .85rem/1.5 var(--__sl-font-mono); letter-spacing: .04em; }
@@ -76,12 +75,12 @@ site-search [data-open-modal] > kbd { display: none !important; }
   .welcome figure { padding-inline: .7rem; }
 }
 @media (max-width: 50rem) {
-  .overview, .paths { grid-template-columns: 1fr; gap: 1rem; }
+  .paths { grid-template-columns: 1fr; gap: 1rem; }
   .welcome figure { margin-top: 1rem; }
   .welcome h2 { margin-top: 2rem; }
   .mobile-theme { display: block; }
 }
-/* The same start page from a project's Markdown: title, text and button beside the picture. */
+/* The start page: title, text and button beside the picture. */
 .welcome.page p:has(> .start) { margin: 0; font-size: 1rem; }
 .welcome.page > figure { margin: 0; }
 @media (min-width: 50rem) {

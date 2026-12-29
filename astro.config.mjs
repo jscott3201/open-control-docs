@@ -35,7 +35,7 @@ export default defineConfig({
     expressiveCode: { defaultProps: { wrap: true, preserveIndent: false }, minSyntaxHighlightingColorContrast: 7 },
     customCss: ['./src/theme/theme.css', './src/guide.css'],
     components: {
-      Hero: './src/Welcome.astro', Footer: './src/Footer.astro', Banner: './src/Banner.astro',
+      Hero: './src/Hero.astro', Footer: './src/Footer.astro', Banner: './src/Banner.astro',
       Search: './src/Search.astro', MarkdownContent: './src/Content.astro',
     },
   }), publicApi()],

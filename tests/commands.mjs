@@ -22,8 +22,8 @@ git rev-parse HEAD`,
 target/debug/oce --version`],
   sequence: [`target/debug/oce check ${sequence}`,
     `target/debug/oce verify \\
-${vectors} \\
---subject ${sequence}`,
+  ${vectors} \\
+  --subject ${sequence}`,
     'target/debug/oce check econ_enable.oce'],
   workflow: [`sequence=${sequence}
 work=$(mktemp -d)

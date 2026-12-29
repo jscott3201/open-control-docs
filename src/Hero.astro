@@ -1,0 +1,7 @@
+---
+// The start page of a project brings its title and its picture itself, in the layout of src/Content.astro.
+// Starlight leaves out its own title on a page with `hero`, so nothing stands here for that page. On any
+// other, the title and the hero would be gone without a word.
+const { id, data } = Astro.locals.starlightRoute.entry;
+if (data.layout !== 'start') throw Error(`The page ${id} has the field hero, which this site shows only in the layout start`);
+---

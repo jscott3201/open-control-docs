@@ -24,6 +24,7 @@ const indexed = new Set();
 /** @type {Map<string,string>} */
 const redirects = new Map();
 // Pages are named by their path in the site, such as engine/docs/architecture.html.
+assert(files.has(`${section}reference/index.html`), 'The site adds a link to this page');
 for (const file of files) {
   if (!file.endsWith('.html')) continue;
   const $ = load(readFileSync(`dist/${file}`));
@@ -80,10 +81,11 @@ for (const file of files) {
   if (path === 'explore/library/index.html') {
     const readme = readFileSync(join(engine.root, 'README.md'), 'utf8');
     for (const pin of Object.values(libraryPin)) assert(readme.includes(pin), pin);
-    assert($(`a[href*="/blob/${libraryPin.tag}/"]`).length);
+    assert($(`a[href*="/blob/${libraryPin.revision}/"]`).length);
     assert($(`a[href$="/tree/${libraryPin.revision}"]`).length);
     assert($('main').text().includes(libraryPin.content));
   }
+  if (path === 'reference/index.html') assert.equal($(`main .sl-markdown-content a[href="${base}print.html"]`).length, 1, 'The site adds the link to the page that prints all chapters');
   if (path === 'explore/scope/index.html') assert($('main').text().includes(`Upgrading from ${upgradeFrom}`));
 }
 

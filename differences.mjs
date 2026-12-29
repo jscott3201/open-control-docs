@@ -57,7 +57,7 @@ export function listing({ root, tag, commit, checkout }, development, addresses)
 
 if (import.meta.main) {
   const { root, repository, tag, commit, checkout } = engine;
-  if (!guide || checkout === commit) {
+  if (checkout === commit) {
     console.log(`The texts of the engine are those of the release ${tag}`);
   } else {
     const branch = 'refs/remotes/origin/development';

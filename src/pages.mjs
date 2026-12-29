@@ -6,7 +6,7 @@ import { dirname, join, normalize } from 'node:path/posix';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { defaultTreeAdapter } from 'parse5';
 import { pluginsFor } from './check.mjs';
-import { pagesOf, slugOf } from './list.mjs';
+import { listFile, pagesOf, slugOf } from './list.mjs';
 import { attribute, elements, inspectFinished, parse, serialize } from './markup.mjs';
 import { stop } from './mistakes.mjs';
 import { limits, readText, replaceNames } from './names.mjs';
@@ -71,7 +71,18 @@ export function finishPage(rendered, site) {
   return { html, ids: new Set(['_top', ...[...elements(result)].flatMap(element => attribute(element, 'id')?.value ?? [])]) };
 }
 
-/** Load the pages of a project in place of those that this repository has for its section.
+/** The address that a page of this repository gets. Its front matter can write it in any way that leads
+ * there, with .. or with encoded characters. @param {string} id */
+function placeOf(id) {
+  let path = id;
+  try {
+    path = decodeURI(id);
+  } catch { /* Astro takes it as it is, too. */ }
+  return normalize(`/${path}/`);
+}
+
+/** Load the pages of a project into its section. This repository can have none there: one of them would
+ * be a second source for an address, or a page that is in no list.
  * @param {import('astro/loaders').Loader} own The loader of this repository's pages. @param {Guide} guide
  * @returns {import('astro/loaders').Loader} */
 export function projectPages(own, guide) {
@@ -83,7 +94,13 @@ export function projectPages(own, guide) {
     async load(context) {
       await own.load(context);
       const { config, parseData, renderMarkdown, store } = context;
-      for (const id of store.keys()) if (`${id}/`.startsWith(section)) store.delete(id);
+      const strangers = store.values().map(({ id, filePath }) => ({ filePath, address: placeOf(id) }))
+        // Where capitals do not count, an address that differs only in them is the same.
+        .filter(({ address }) => address.toLowerCase().startsWith(`/${section}`));
+      if (strangers.length) {
+        stop(strangers.map(({ filePath, address }) => `${filePath}: the address ${address}`),
+          `The pages below /${section} come from ${listFile} of the project ${name}. Take these files out of this repository:`);
+      }
       /** @type {{ file: string, line?: number, message: string }[]} */
       const problems = [];
       /** @type {Map<string, Set<string>>} */
