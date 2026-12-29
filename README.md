@@ -16,7 +16,7 @@ The texts stay in the project that they describe. This repository holds the site
 
 ## Build and check the site
 
-You need Git, Node 26, Python 3 and [rustup](https://rustup.rs/), which fetches the Rust version that the engine asks for.
+You need Git, Node 26 and [rustup](https://rustup.rs/), which fetches the Rust version that the engine asks for. `npm run verify` also needs Python 3, because two of its checks run scripts of the engine. `npm run build` runs none.
 
 ```sh
 npm ci
@@ -62,6 +62,7 @@ git ls-remote https://github.com/jscott3201/open-control-engine 'refs/tags/v0.14
    | File | What it repeats |
    | -- | -- |
    | `src/cited.mjs` | The version, the one before it, and the library's content id |
+   | `src/reference.mjs` | The sentences around the example of "Embed the engine", and their links, from the engine's `scripts/docs/stage.py` |
    | `tests/commands.mjs` | The commands of the guide, which `npm run commands` runs |
    | `tests/install.mjs` | The code blocks of "Embed with Rust", with their number and order |
    | `tests/prose.mjs` | Sentences about the checkout, the version and the scope |
@@ -81,6 +82,7 @@ git ls-remote https://github.com/jscott3201/open-control-engine 'refs/tags/v0.14
 | `src/mistakes.mjs` | The one place that writes a message with text of a project |
 | `src/Content.astro` | The layouts that `docs/site.json` can name |
 | `src/reference.mjs` | The engine's chapters, read from its Markdown |
+| `src/declarations.mjs` | The line of an item in a source file, for a link of a chapter such as `../src/frame.rs#prepare` |
 | `assemble.mjs` | Gives each chapter its address, and copies the files that go with it |
 | `rustdoc.mjs` | The Rust reference and `build.json` |
 | `src/theme/` | Colours, type and fonts |

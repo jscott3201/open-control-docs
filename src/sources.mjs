@@ -17,7 +17,7 @@ import { git } from './processes.mjs';
  *   pinned: string, files: Set<string>, reference?: string }} Project */
 
 /** Where the texts of a project stand. Only there can its checkout differ from the release. The tools of
- * the engine's documentation are not in it: this build runs them from the checkout. A project without an
+ * the engine's documentation are not in it: the tests run them from the checkout. A project without an
  * entry can only be built at the release itself. @type {Record<string, string|undefined>} */
 const textsOf = { engine: 'docs/' };
 

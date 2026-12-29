@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { load } from 'cheerio';
 import { chapters } from '../src/chapters.mjs';
-import { base, label, origin, pinned, section } from '../src/guide.mjs';
+import { base, guide, label, origin, pinned, section, source as gitHub } from '../src/guide.mjs';
 import { headingId, markdown } from '../src/reference.mjs';
 import { toolEnvironment } from '../src/processes.mjs';
 import { engine } from '../src/sources.mjs';
@@ -26,6 +26,17 @@ const read = file => readFileSync(join(engine.root, directory, 'src', file), 'ut
 const files = markdown(read('SUMMARY.md'))('a').toArray().map(a => a.attribs.href);
 assert.deepEqual(files, ['index.md', 'quickstart.md', ...chapters.map(c => c.file)]);
 
+/** Where the site has what a link of a staged file leads to. The engine's script leads each link with ../ to
+ * GitHub, also one to a page of the site. @param {string} href @param {string} from The staged file. */
+function placeOf(href, from) {
+  const book = 'https://book.invalid/';
+  const url = new URL(href.replace(gitHub, book), book + from);
+  const file = url.pathname.slice(1);
+  const address = url.href.startsWith(book) && guide.list.addresses.get(file)?.slice(1);
+  if (address || !/^https?:/.test(href)) return base + (address || file) + url.hash;
+  return href;
+}
+
 /** @param {string} path */
 function staged(path) {
   // The default error page is renderer-owned; keep its old bookmark pinned.
@@ -34,8 +45,9 @@ function staged(path) {
   const sources = path === 'print.html' ? files : [file];
   const seen = new Map();
   return load(sources.map(source => {
-    if (source === 'index.md') return read(source);
-    const $ = markdown(read(source));
+    const $ = source === 'index.md' ? load(read(source), null, false) : markdown(read(source));
+    $('a[href]').each((_, a) => { a.attribs.href = placeOf(a.attribs.href, source); });
+    if (source === 'index.md') return $.html();
     $('pre code.language-rust\\,ignore').attr('class', 'language-rust ignore');
     $(headings).each((_, h) => {
       $(h).attr('id', headingId(seen, $(h).text()));
@@ -87,15 +99,18 @@ function snapshot($, path, printShift) {
   const images = $('img').toArray().map(e => [
     new URL(e.attribs.src, origin + base + path).href, prose(e.attribs.alt),
   ]);
+  const links = $('a[href]').toArray().map(a => a.attribs.href);
   // mdBook and Markdown-it insert different whitespace between blocks.
   const copy = $.root().clone();
   copy.find('h1,h2,h3,h4,h5,h6,td,th,p,li,pre,blockquote,a.oce-action').before(' ').after(' ');
-  return { outline, tables, fences, inline, images, text: prose(copy.text()) };
+  return { outline, tables, fences, inline, images, links, text: prose(copy.text()) };
 }
 
 /** @param {string} path @param {ReturnType<typeof snapshot>} expected @param {ReturnType<typeof snapshot>} actual */
 function compare(path, expected, actual) {
-  for (const key of /** @type {const} */ (['outline', 'tables', 'fences', 'inline', 'images', 'text'])) {
+  for (const key of /** @type {const} */ (['outline', 'tables', 'fences', 'inline', 'images', 'text', 'links'])) {
+    // The rendered book has addresses of its own.
+    if (rendered && key === 'links') continue;
     const left = JSON.stringify(expected[key]);
     const right = JSON.stringify(actual[key]);
     if (left === right) continue;
@@ -111,8 +126,15 @@ for (const path of [...chapters.map(c => c.path), 'quickstart.html', 'print.html
   const actual = snapshot(page, path, false);
   compare(path, expected, actual);
   console.log(`${path}: ${actual.outline.length} headings (${actual.outline.filter(h => h.id).length} with IDs), ` +
-    `${actual.tables.length} tables, ${actual.fences.length} fences, ${actual.images.length} images`);
+    `${actual.tables.length} tables, ${actual.fences.length} fences, ${actual.images.length} images, ${actual.links.length} links`);
   if (path === 'quickstart.html') {
+    if (!rendered) {
+      const link = page('a[href$="docs/architecture.html"]');
+      const href = link.attr('href') ?? '';
+      link.attr('href', `${base}docs/cdl-coverage.html`);
+      assert.throws(() => compare(path, expected, snapshot(page, path, false)), /links differs/);
+      link.attr('href', href);
+    }
     page('blockquote').remove();
     assert.throws(() => compare(path, expected, snapshot(page, path, false)), /text differs/);
   }

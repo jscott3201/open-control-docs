@@ -1,12 +1,12 @@
-import { execFileSync } from 'node:child_process';
 import { readFileSync, lstatSync } from 'node:fs';
-import { dirname, join, normalize } from 'node:path/posix';
+import { dirname, join } from 'node:path/posix';
 import { load } from 'cheerio';
 import MarkdownIt from 'markdown-it';
 import { assets, chapters, drafts } from './chapters.mjs';
-import { base, guide, pinned, quickstart, repository } from './guide.mjs';
-import { ensure, firstOf } from './mistakes.mjs';
-import { toolEnvironment } from './processes.mjs';
+import { base, guide, quickstart, repository } from './guide.mjs';
+import { ensure, firstOf, stop } from './mistakes.mjs';
+import { limits } from './names.mjs';
+import { follow } from './pages.mjs';
 import { engine } from './sources.mjs';
 import { probe } from '../tests/literals.mjs';
 
@@ -43,30 +43,30 @@ function read(file) {
 
 const landingPage = 'site/index.md';
 
-// Reuse the book adapter's guarded README extraction and surrounding safety
-// prose. Only the adapter-owned landing page contains authored HTML.
+// What stands around the README's example in the engine's old book, whose script has these words too.
+// tests/parity.mjs compares them.
+/** @param {string} example */
+const embedding = example => `This is the repository Quickstart, extracted mechanically from the first Rust block in \`README.md\`. That block is byte-compared with the compiled \`${quickstart}\` example.
+
+> Before connecting real equipment, read [Host responsibilities](docs/host-responsibilities.md). The host owns sample quality, missing-data, timing, fault, and safe-state policy.
+
+\`\`\`rust
+${example}\`\`\`
+
+Continue with [Architecture](docs/architecture.md) and [CDL coverage](docs/cdl-coverage.md).
+`;
+
 export function introductions() {
-  const result = execFileSync('python3', ['-B', '-c', `
-import json, sys, tempfile
-from pathlib import Path
-sys.path.insert(0, 'scripts/docs')
-import stage
-example = stage.extract_quickstart(stage.repository_root())
-with tempfile.TemporaryDirectory() as directory:
-    stage.write_generated_chapters(Path(directory), example)
-    print(json.dumps([example, Path(directory, 'src/quickstart.md').read_text(encoding='utf-8')]))
-`], { cwd: engine.root, env: toolEnvironment(), encoding: 'utf8' });
-  /** @type {[string,string]} */
-  const [example, chapter] = JSON.parse(result);
-  ensure(example === read(quickstart).replace(/^(?:(?:\/\/!|#!\[).*?\n)+\n/, ''), `The README's example is not ${quickstart}`);
-  const intro = markdown(chapter);
-  intro('h1').remove();
-  intro('a').each((_, node) => {
-    const route = chapters.find(c => c.file === node.attribs.href);
-    ensure(route, `The example links to ${node.attribs.href}, which is no chapter`);
-    node.attribs.href = base + route.path;
-  });
-  return { landing: landing(read(landingPage)), quickstart: intro.html() };
+  const [, example] = /^```rust\n(.*?)^```$/ms.exec(read('README.md')) ?? [];
+  ensure(example && example === read(quickstart).replace(/^(?:(?:\/\/!|#!\[).*?\n)+\n/, ''), `The README's example is not ${quickstart}`);
+  return { landing: landing(read(landingPage)), quickstart: introduce(embedding(example)) };
+}
+
+/** Render text of this file. Its links start at the root of the engine, as in the engine's README. @param {string} text */
+export function introduce(text) {
+  const intro = markdown(text);
+  linkChapter(intro, 'README.md', guide, 'src/reference.mjs');
+  return intro.html();
 }
 
 /** Check the engine's landing page, and lead its links into the site. @param {string} text */
@@ -98,25 +98,22 @@ export function checkManifest(paths) {
   ensure(new Set(chapters.map(c => c.path)).size === chapters.length, 'Two chapters have one address');
 }
 
-// Keep the engine's declaration lookup and README extraction as the only
-// authorities. Only parsed destinations cross this boundary, never code text.
-/** @param {[string,string][]} links */
-function resolve(links) {
-  const result = execFileSync('python3', ['-B', '-c', `
-import json, sys
-sys.path.insert(0, 'scripts/docs')
-import stage
-root = stage.repository_root()
-print(json.dumps({
-    'files': list(map(str, stage.documentation_paths(root))),
-    'links': [stage.repository_link(root, stage.PurePosixPath(file), href, sys.argv[1])
-              for file, href in json.load(sys.stdin)]
-}))
-`, pinned], { cwd: engine.root, env: toolEnvironment(), input: JSON.stringify(links), encoding: 'utf8' });
-  /** @type {{files:string[],links:string[]}} */
-  const data = JSON.parse(result);
-  checkManifest(data.files);
-  return data.links;
+/** Lead the links and pictures of a chapter to where the site or GitHub has them. The messages name `writer`,
+ * the file that has the text.
+ * @param {import('cheerio').CheerioAPI} $ @param {string} file @param {import('./pages.mjs').Guide} [from] @param {string} [writer] */
+export function linkChapter($, file, from = guide, writer = file) {
+  /** @type {string[]} */
+  const problems = [];
+  $('a[href], img[src]').each((_, node) => {
+    const attr = node.name === 'a' ? 'href' : 'src';
+    try {
+      node.attribs[attr] = follow(node.attribs[attr], file, from).address;
+    } catch (error) {
+      problems.push(`${writer}: ${/** @type {Error} */ (error).message}`);
+    }
+  });
+  if (problems.length > limits.mistakes) problems.splice(limits.mistakes, Infinity, `${writer}: and ${problems.length - limits.mistakes} more`);
+  if (problems.length) stop(problems, 'Links that lead nowhere:');
 }
 
 /** @param {Map<string,number>} seen @param {string} text */
@@ -128,36 +125,16 @@ export function headingId(seen, text) {
 }
 
 export function reference() {
-  /** @type {[string,string][]} */
-  const links = [];
-  /** @type {((url:string)=>void)[]} */
-  const rewrite = [];
-  const routes = new Map(chapters.map(c => [c.file, c.path]));
-  for (const file of assets) routes.set(file, file);
-  for (const [file, address] of guide.list.addresses) routes.set(file, address.slice(1));
+  checkManifest([...guide.project.files].filter(file => file.startsWith('docs/')));
   const documents = chapters.map(c => {
     const test = process.env.CHECK_LITERALS && c.file === 'docs/authority-claims.md';
     return { ...c, $: markdown(read(c.file) + (test ? probe() : '')) };
   });
   for (const { file, $, path } of documents) {
-    $('a[href], img[src]').each((_, node) => {
-      const attr = node.name === 'a' ? 'href' : 'src';
-      const href = node.attribs[attr];
-      // Distinguish authored citations from the exact-SHA links generated below.
-      if (href.startsWith(`${repository}/blob/`)) node.attribs['data-citation'] = path;
-      if (/^(?:[a-z]+:|\/)/i.test(href)) return;
-      const raw = href.split(/[?#]/)[0];
-      const target = normalize(join(dirname(file), decodeURIComponent(raw)));
-      const route = raw ? routes.get(target) : path;
-      if (route) node.attribs[attr] = base + route + href.slice(raw.length);
-      else {
-        ensure(raw.startsWith('../') && !target.startsWith('../'), `${file}: the link "${href}" leads to no chapter or file`);
-        links.push([file, href]);
-        rewrite.push(url => { node.attribs[attr] = url; });
-      }
-    });
+    // Distinguish authored citations from the exact-SHA links generated below.
+    $(`a[href^="${repository}/blob/"]`).attr('data-citation', path);
+    linkChapter($, file);
   }
-  resolve(links).forEach((url, i) => rewrite[i](url));
   const printIds = new Map();
   const pages = documents.map(({ $, ...chapter }) => {
     // The theme scrolls wide tables independently at phone widths.

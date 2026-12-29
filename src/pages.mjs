@@ -9,7 +9,7 @@ import { pluginsFor } from './check.mjs';
 import { listFile, pagesOf, slugOf } from './list.mjs';
 import { attribute, elements, inspectFinished, parse, serialize } from './markup.mjs';
 import { stop } from './mistakes.mjs';
-import { limits, readText, replaceNames } from './names.mjs';
+import { limits, readText, replaceNames, sourceAddress } from './names.mjs';
 
 /** @typedef {import('./sources.mjs').Project} Project */
 /** @typedef {import('./list.mjs').List} List */
@@ -28,7 +28,10 @@ function leadsTo({ host, pathname }, site) {
   return host.replace(/\.$/, '') === own && `${path}/`.replace(/\/+/g, '/').startsWith(base);
 }
 
-/** Find where a link leads. @param {string} href @param {string} file The page that has the link. @param {Guide} guide
+/** Find where a link leads, in a page or in a chapter. A chapter can also link to a file of the project that is
+ * not on the site, by its path from there. Its links name the chapter even within it, because the page that
+ * prints all chapters has them too.
+ * @param {string} href @param {string} file The page or chapter that has the link. @param {Guide} guide
  * @returns {{ address: string, target?: string, id?: string }} */
 export function follow(href, file, { origin, site, section, project, list }) {
   const here = 'https://page.invalid';
@@ -42,6 +45,7 @@ export function follow(href, file, { origin, site, section, project, list }) {
     return { address: href };
   }
   const [, path, fragment] = /^([^?#]*)(?:#(.+))?$/.exec(href) ?? [];
+  if (/^[^#]*\?/.test(href)) throw Error(`the link "${href}" has a question mark, which only a link that leaves the site can have`);
   if (!path && !fragment) throw Error(`the link "${href}" names no file and no heading`);
   let target, id;
   try {
@@ -50,12 +54,20 @@ export function follow(href, file, { origin, site, section, project, list }) {
   } catch {
     throw Error(`the link "${href}" has no valid address`);
   }
+  const chapter = list.chapters.includes(file) || list.archive.includes(file);
   const address = list.addresses.get(target);
+  if (!address && chapter && path.startsWith('../') && !target.startsWith('../')) {
+    try {
+      return { address: sourceAddress(project, target, fragment) };
+    } catch (error) {
+      throw Error(`the link "${href}": ${/** @type {Error} */ (error).message}`, { cause: error });
+    }
+  }
   if (path.startsWith('/') || !address) {
-    throw Error(project.files.has(target) ? `the link "${href}" leads to a file that is not on the site. Write {{file: ${target}}}`
+    throw Error(project.files.has(target) ? `the link "${href}" leads to a file that is not on the site${chapter ? '' : `. Write {{file: ${target}}}`}`
       : `the link "${href}" leads to no file of the project`);
   }
-  return { address: path ? site + section + address.slice(1) + (fragment ? `#${fragment}` : '') : href, target, id };
+  return { address: path || chapter ? site + section + address.slice(1) + (fragment ? `#${fragment}` : '') : href, target, id };
 }
 
 /** Take out the title, which the site writes above the page, and check what is left once more.

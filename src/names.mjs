@@ -3,13 +3,15 @@
 import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { extname, join, relative } from 'node:path';
 import { markdownToMdast } from 'satteri';
+import { findItem, hasItems, namesIn } from './declarations.mjs';
 
 /** @typedef {import('./sources.mjs').Project} Project */
 /** @typedef {import('satteri').MdastNode} Node */
 
 /** What one page can ask of the build: bytes of its own, characters of all the files that it includes,
- * elements at the end, and mistakes that are shown. */
-export const limits = { page: 50_000, includes: 100_000, finished: 500_000, mistakes: 100 };
+ * elements at the end, and mistakes that are shown. The links of all chapters can name so many `items`, in
+ * files of `source` bytes each and `sources` together. That is over ten times what they need today. */
+export const limits = { page: 50_000, includes: 100_000, finished: 500_000, mistakes: 100, source: 1_000_000, sources: 20_000_000, items: 2000 };
 
 // Any other name for the language would draw the code without colours.
 /** @type {Record<string, string>} */
@@ -36,6 +38,63 @@ export function readText(file, limit) {
   const { size } = statSync(file);
   if (size > limit) throw Error(`the file has ${size} bytes. At most ${limit} are possible`);
   return new TextDecoder('utf-8', { fatal: true }).decode(readFileSync(file)).replace(/\r\n?/g, '\n');
+}
+
+/** The address of a file or a folder on GitHub, at the commit that the texts come from. @param {Project} project @param {string} path */
+const onGitHub = ({ repository, pinned }, path) => `${repository}/blob/${pinned}/${path}`;
+
+/** What a build keeps of a source file: `names` from src/declarations.mjs, and the answers so far. It counts for
+ * the file as it was read: while `npm run dev` runs, an item can be added that a link already names.
+ * @typedef {{ size: number, changed: number, names: string, items: Map<string, { count: number, line: number }> }} Reading */
+/** @type {WeakMap<Project, Map<string, Reading>>} */
+const readings = new WeakMap();
+
+/** Find an item in a source file. Links can name very many large files, and very many items, so a build has a
+ * limit for both. @param {Project} project @param {string} path @param {string} file @param {string} name */
+function itemIn(project, path, file, name) {
+  const all = readings.get(project) ?? new Map();
+  readings.set(project, all);
+  /** @param {(reading: Reading) => number} part */
+  const sum = part => [...all.values()].reduce((total, reading) => total + part(reading), 0);
+  const { size, mtimeMs: changed } = statSync(file);
+  let reading = all.get(path);
+  if (reading?.size !== size || reading.changed !== changed) {
+    all.delete(path);
+    const total = sum(other => other.size) + size;
+    if (total > limits.sources) throw Error(`with this file, the links to items need ${total} bytes of source files. At most ${limits.sources} are possible in one build`);
+    reading = { size, changed, names: namesIn(path, readText(file, limits.source)), items: new Map() };
+    all.set(path, reading);
+  }
+  const known = reading.items.get(name);
+  if (known) return known;
+  if (sum(({ items }) => items.size) >= limits.items) throw Error(`with ${name}, the links name more than ${limits.items} items of source files, which is the most for one build`);
+  const item = findItem(reading.names, name);
+  reading.items.set(name, item);
+  return item;
+}
+
+/** Where a link of a chapter leads that names a file outside the site. If it names an item of a source
+ * file, the address has its line. @param {Project} project @param {string} path @param {string} [fragment] */
+export function sourceAddress(project, path, fragment) {
+  // Git lists no folders, only what is in them.
+  const folder = path.replace(/\/$/, '');
+  if (plainPath.test(folder) && [...project.files].some(file => file.startsWith(`${folder}/`))) {
+    if (fragment) throw Error(`${folder} is a folder, which has no place #${fragment}`);
+    return onGitHub(project, folder);
+  }
+  const file = findFile(project, path);
+  if (!fragment) return onGitHub(project, path);
+  if (!hasItems(path)) return `${onGitHub(project, path)}#${fragment}`;
+  let item;
+  try {
+    item = itemIn(project, path, file, fragment);
+  } catch (error) {
+    throw Error(`${path}: ${/** @type {Error} */ (error).message}`, { cause: error });
+  }
+  const { count, line } = item;
+  if (!count && /^L\d/.test(fragment)) throw Error(`#${fragment} is a line of ${path}. A link names a declaration, not a line`);
+  if (count !== 1) throw Error(`${path} has ${count || 'no'} declarations of ${fragment}. A link needs the name of exactly one`);
+  return `${onGitHub(project, path)}#L${line}`;
 }
 
 const escape = 'To write braces, put a backslash before them';
@@ -102,7 +161,7 @@ export function replaceNames(source, own, projects, report) {
       return address;
     }
     const file = findFile(project, path);
-    if (kind === 'file') return `${project.repository}/blob/${project.pinned}/${path}`;
+    if (kind === 'file') return onGitHub(project, path);
     if (!whole) throw Error(`{{${inner}}} has to be a paragraph of its own, from the start of the line`);
     const text = readText(file, limits.includes).replace(/\n+$/, '');
     left -= text.length;
