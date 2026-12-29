@@ -487,7 +487,7 @@ for (const [EVENT, REF, chosen] of refs) {
   const at = `${EVENT} with the ref ${JSON.stringify(REF)}`;
   assert.equal(status, chosen === undefined ? 1 : 0, `${at}: ${stdout}`);
   assert.equal(ref, chosen === undefined ? '' : `ref=${chosen}\n`, at);
-  if (chosen === undefined) assert.match(stdout, /^The (?:section of a \w+ is built from its own commit|input ref has to be the name of a branch)[ ,\w]*[ ,\w.\/?-]{0,120}\n$/, `${at}: a refusal says why, in one line and with no character that could make a command`);
+  if (chosen === undefined) assert.match(stdout, /^The (?:section of a \w+ is built from its own commit|input ref has to be the name of a branch)[ ,\w]*[ ,\w./?-]{0,120}\n$/, `${at}: a refusal says why, in one line and with no character that could make a command`);
 }
 assert.equal(decide({ EVENT: 'schedule', PINNED: 'true', CALLER: site, REF: 'main', OWN_REF: ownRef, OWN_COMMIT: ownCommit }).status, 1, 'pinned with a ref');
 rmSync(dirname(output), { recursive: true });
