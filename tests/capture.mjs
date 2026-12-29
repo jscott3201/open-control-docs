@@ -15,8 +15,9 @@ import { plainPath } from '../src/names.mjs';
 import { git } from '../src/processes.mjs';
 
 const base = 'https://jscott3201.github.io/open-control-engine/';
-/** The largest file today is the index of the search, with 9.4 MB, and there are about 100. */
-const limits = { bytes: 20_000_000, paths: 1_000, id: 300 };
+/** The largest file today is the index of the search, with 9.4 MB, and there are about 100. The page with the most names
+ * is the one that prints all chapters, with 692. */
+const limits = { bytes: 20_000_000, paths: 1_000, names: 5_000, id: 300 };
 const headings = 'h1,h2,h3,h4,h5,h6';
 
 /** The body of an answer, as far as the limit. @param {string} url @param {boolean} [optional] @returns {Promise<Buffer|undefined>} */
@@ -44,11 +45,13 @@ function pathOf(href, from) {
   return path;
 }
 
-/** The names that a link can use on a page. @param {import('cheerio').CheerioAPI} $ */
-function namesOn($) {
+/** The names that a link can use on a page. @param {import('cheerio').CheerioAPI} $ @param {string} path */
+function namesOn($, path) {
   /** @param {import('cheerio').Cheerio<any>} found @param {string} attribute */
   const list = (found, attribute) => found.map((_, element) => element.attribs[attribute]).get();
   const names = { headings: list($(headings), 'id'), other: list($('[id]').not(headings), 'id'), names: list($('a[name]'), 'name') };
+  const count = Object.values(names).flat().length;
+  ensure(count <= limits.names, `${path || 'The start page'} has ${count} names that a link can use. At most ${limits.names} are possible`);
   for (const id of Object.values(names).flat()) ensure(/^[^\s\p{C}]+$/u.test(id) && id.length <= limits.id, `A name that no link can use: ${id}`);
   return names;
 }
@@ -87,7 +90,7 @@ for (let waiting = [...live.keys()]; waiting.length;) {
     live.set(path, bytes);
     if (!bytes || path && !path.endsWith('.html')) return;
     const $ = load(bytes);
-    pages.set(path, namesOn($));
+    pages.set(path, namesOn($, path));
     $('[href],[src]').each((_, element) => {
       const next = pathOf(element.attribs.href ?? element.attribs.src, path);
       if (next === undefined || live.has(next)) return;
