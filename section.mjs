@@ -12,7 +12,7 @@
 // that has not the one form that it can have is refused, with a message that names it.
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync } from 'node:fs';
-import { join, relative, resolve } from 'node:path';
+import { basename, join, relative, resolve } from 'node:path';
 import { ensure, stop } from './src/mistakes.mjs';
 import { git, gitOutside } from './src/processes.mjs';
 
@@ -111,7 +111,7 @@ export const plainEnvironment = env => Object.fromEntries(Object.entries(env).fi
 
 /** Run one step here and wait for it. If it fails, its own output says why. @param {string} name @param {NodeJS.ProcessEnv} env @param {string} tool @param {...string} args */
 function step(name, env, tool, ...args) {
-  console.log(`\n== ${name}: ${[relative(here, tool) || tool, ...args].join(' ')}`);
+  console.log(`\n== ${name}: ${[basename(tool), ...args].join(' ')}`);
   const start = performance.now();
   const { status, signal, error } = spawnSync(tool, args, { cwd: here, env, stdio: 'inherit' });
   if (error) throw error;

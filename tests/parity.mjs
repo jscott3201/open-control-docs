@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { load } from 'cheerio';
 import { chapters } from '../src/chapters.mjs';
 import { base, guide, label, origin, pinned, section, source as gitHub } from '../src/guide.mjs';
+import { ensure } from '../src/mistakes.mjs';
 import { headingId, markdown } from '../src/reference.mjs';
 import { toolEnvironment } from '../src/processes.mjs';
 import { engine } from '../src/sources.mjs';
@@ -24,7 +25,9 @@ const headings = 'h1,h2,h3,h4,h5,h6';
 /** @param {string} file */
 const read = file => readFileSync(join(engine.root, directory, 'src', file), 'utf8');
 const files = markdown(read('SUMMARY.md'))('a').toArray().map(a => a.attribs.href);
-assert.deepEqual(files, ['index.md', 'quickstart.md', ...chapters.map(c => c.file)]);
+const listed = ['index.md', 'quickstart.md', ...chapters.map(c => c.file)];
+const place = listed.findIndex((file, i) => file !== files[i]);
+ensure(files.length === listed.length && place < 0, `The chapters in docs/site.json and in the summary of scripts/docs/stage.py have to be the same, in the same order: ${listed[place] ?? 'nothing'} stands where the summary has ${files[place < 0 ? listed.length : place] ?? 'nothing'}`);
 
 /** Where the site has what a link of a staged file leads to. The engine's script leads each link with ../ to
  * GitHub, also one to a page of the site. @param {string} href @param {string} from The staged file. */
