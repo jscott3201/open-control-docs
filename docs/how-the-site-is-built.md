@@ -234,7 +234,11 @@ A page runs nothing: it is Markdown, not MDX, so it has no components, imports o
 * It has no access to GitHub's cache, neither to read nor to write: `cache-mode: none`, which GitHub [enforces with the token for the cache](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#cache-mode). A job usually can write. On a pull request, that reaches only its own runs, but after a push, on a schedule and by hand it reaches those of the branch.
 * It never runs in a job that can write. The job that attaches the built site to a draft release takes the file from the build. The job that publishes takes the approved file from the release. Neither of them builds anything.
 
-`tests/workflows.mjs` holds this for `section.yml`. It has the whole workflow once more, as it was reviewed, and refuses any difference: another trigger, permission, action, input, condition or command, and an expression in another place. So a change of the workflow changes the reviewed copy in the same pull request, where a reader sees both. Copies with one mistake each prove that the comparison finds it. The events are the choice of the calling workflow, so `section.yml` itself stops at one such as `pull_request_target`.
+`tests/workflows.mjs` holds this for `section.yml`. It has the whole workflow once more, as it was reviewed, and refuses any difference in what it reads: another trigger, permission, action, input, condition or command, and an expression in another place. So a change of the workflow changes the reviewed copy in the same pull request, where a reader sees both. Copies with one mistake each prove that the comparison finds it. The events are the choice of the calling workflow, so `section.yml` itself stops at one such as `pull_request_target`.
+
+In `ci.yml` the test holds the parts that make a failure count, in the same way: the jobs `section` and `ci-ok`, the step `npm run verify` with the job around it, and what that command runs in `package.json`. A change of one of them changes the reviewed copy in the same pull request too. For the rest of `ci.yml` there are rules, such as no secret and no token.
+
+GitHub reads a workflow with another parser than the test does. Where the two are known to differ, a line could count for GitHub and be part of a comment here. So `src/yaml.mjs` refuses such a file: one with a carriage return alone, U+0085, U+2028 or U+2029, which end a line for GitHub only, and a few rarer forms that it names. We found them by comparing it with the reader that GitHub publishes. That is no proof that there are no others.
 
 ## Sections
 
@@ -273,7 +277,8 @@ jobs:
       section: engine
 ```
 
-* **`uses`** has all 40 characters of the commit. `section.mjs` refuses every other form, two calls at two commits, and a call that never runs: a condition such as `if: false`, on this job or on one that it needs. It cannot see that of a condition that names a value, such as `github.event_name`.
+* **`uses`** has all 40 characters of the commit. `section.mjs` refuses every other form, two calls at two commits, and a call with a condition such as `if: false`, on this job or on any before it in the chain of `needs`. That finds a mistake, and does not prove that the call runs. It does not see a condition that names a value or a function and is false all the same, such as `github.event_name == 'never'` or `false && always()`, nor one such as `failure()`, nor what the workflow's own `on` leaves out.
+* **The size of the workflows** in the project. `section.mjs` reads at most 100 files, 200,000 bytes in one and 500,000 in all together. The engine has 10 files with 162 kB, and the largest has 68 kB.
 * **The commit is on `main` of this repository.** `section.mjs` checks that on a developer's machine. Nothing checks it on GitHub, where a commit of a branch or even of a fork would run too. So whoever reviews the pull request looks it up. After a merge here, that is the commit on `main` and not the last one of the branch.
 * **`permissions`** can be left out if the whole workflow has no more than `contents: read`. The called workflow cannot have more than the caller gives it, and it asks for no more.
 * **No `secrets`**, not even `secrets: inherit`.

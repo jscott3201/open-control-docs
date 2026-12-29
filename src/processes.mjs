@@ -18,10 +18,10 @@ const settings = ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false'
  * Node's own limit is 1 MB, and its message names no command. */
 export const mostOutput = 20_000_000;
 
-/** Git without a repository, for `init` and `ls-remote`. @param {string} cwd @param {...string} args */
-export function gitOutside(cwd, ...args) {
+/** What Git writes, to the last character. @param {string} cwd @param {string[]} args */
+function answer(cwd, args) {
   try {
-    return execFileSync('git', [...settings, ...args], { cwd, env: gitEnvironment(), encoding: 'utf8', stdio: 'pipe', maxBuffer: mostOutput }).trimEnd();
+    return execFileSync('git', [...settings, ...args], { cwd, env: gitEnvironment(), encoding: 'utf8', stdio: 'pipe', maxBuffer: mostOutput });
   } catch (error) {
     if (/** @type {NodeJS.ErrnoException} */ (error).code !== 'ENOBUFS') throw error;
     const command = args.filter(arg => !/^--(?:git-dir|work-tree)=/.test(arg)).join(' ');
@@ -29,11 +29,18 @@ export function gitOutside(cwd, ...args) {
   }
 }
 
+/** Git without a repository, for `init` and `ls-remote`. @param {string} cwd @param {...string} args */
+export const gitOutside = (cwd, ...args) => answer(cwd, args).trimEnd();
+
+/** @param {string} root */
+const inside = root => [`--git-dir=${resolve(root, '.git')}`, `--work-tree=${resolve(root)}`];
+
 /** Git in the repository at `root`, and in no other: it does not search the folders above.
  * @param {string} root @param {...string} args */
-export function git(root, ...args) {
-  return gitOutside(root, `--git-dir=${resolve(root, '.git')}`, `--work-tree=${resolve(root)}`, ...args);
-}
+export const git = (root, ...args) => gitOutside(root, ...inside(root), ...args);
+
+/** A file as it is in a commit, with the end of its last line. @param {string} root @param {string} object */
+export const gitFile = (root, object) => answer(root, [...inside(root), 'cat-file', 'blob', object]);
 
 // Python, Cargo and rustdoc run code of the pinned project. They get what they need to find their
 // tools and the network, and nothing else: no token, and no flag that changes what they build. A

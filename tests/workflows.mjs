@@ -3,6 +3,7 @@
 // section.yml runs code of a pull request in another repository, and a project trusts its green check. So the
 // whole file stands here once more, as it was reviewed, and any difference is refused: a list of what is
 // forbidden would miss the next way around it. To change the workflow, change `reviewed` in the same pull request.
+// The parts of ci.yml that try section.yml here, and that make a failure count, stand in `reviewedChecks`.
 // Then come copies that are each wrong in one place, as the proof that the comparison sees it.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -84,22 +85,67 @@ fi
   },
 };
 
+/** The parts of ci.yml that decide whether a green `CI OK` says anything. */
+const reviewedChecks = {
+  env: { ASTRO_TELEMETRY_DISABLED: '1', CARGO_INCREMENTAL: '0', CARGO_TERM_COLOR: 'never' },
+  defaults: undefined,
+  // Of its steps, only the one with the tests. A `continue-on-error` of the job would make its failure a success.
+  site: { name: 'build and check the site', 'runs-on': 'ubuntu-24.04', 'timeout-minutes': 20, steps: [{ run: 'npm run verify' }] },
+  section: { permissions: { contents: 'read' }, uses: own, with: { section: 'engine', pinned: true } },
+  'ci-ok': {
+    name: 'CI OK', if: 'always()', needs: ['site', 'commands', 'section'], 'runs-on': 'ubuntu-24.04', 'timeout-minutes': 5,
+    steps: [{
+      name: 'Require every other job to have succeeded',
+      env: { RESULTS: "${{ join(needs.*.result, ' ') }}" },
+      run: `echo "Results: $RESULTS"
+test -n "$RESULTS"
+for result in $RESULTS; do
+  test "$result" = success
+done
+`,
+    }],
+  },
+};
+/** What `npm run verify` runs. Without `&&` between two of them, a failure would be lost. */
+const reviewedVerify = 'npm run sources && npm run check && npm run lint && CHECK_LITERALS=1 npm run build && npm test';
+
 /** @param {unknown} value @returns {value is Record<string, unknown>} */
 const isRecord = value => typeof value === 'object' && value !== null;
 
-/** Where two values differ, each place with what stands there. @param {unknown} found @param {unknown} expected @param {string} [at] @returns {string[]} */
+/** What an object has itself under a name, and not what every object has, such as `__proto__`. @param {Record<string, unknown>} object @param {string} key */
+const ownValue = (object, key) => Object.hasOwn(object, key) ? object[key] : undefined;
+
+/** Where two values differ, each place with what stands there. The list is empty only if they are equal.
+ * @param {unknown} found @param {unknown} expected @param {string} [at] @returns {string[]} */
 function differences(found, expected, at = '') {
   if (isDeepStrictEqual(found, expected)) return [];
-  if (!isRecord(found) || !isRecord(expected) || Array.isArray(found) !== Array.isArray(expected)) return [`${at}: ${JSON.stringify(found) ?? 'missing'}`];
-  return [...new Set([...Object.keys(found), ...Object.keys(expected)])].flatMap(key => differences(found[key], expected[key], at ? `${at}.${key}` : key));
+  const here = [`${at}: ${JSON.stringify(found) ?? 'missing'}`];
+  if (!isRecord(found) || !isRecord(expected) || Array.isArray(found) !== Array.isArray(expected)) return here;
+  const inside = [...new Set([...Object.keys(found), ...Object.keys(expected)])]
+    .flatMap(key => differences(ownValue(found, key), ownValue(expected, key), at ? `${at}.${key}` : key));
+  return inside.length ? inside : here;
 }
 
 /** The parser drops comments, so the versions are read from the lines, each use for itself. @param {string} text */
-const unnamed = text => [...text.matchAll(/^.*\buses: *(\S+@\S+)(.*)$/gm)]
-  .filter(([, action, comment]) => comment !== ` # ${versions.get(action)}`).map(([, action]) => `a comment has to name the version of ${action}`);
+const unnamed = text => [...text.matchAll(/^.*\buses: *(\S+@\S+)(.*)$/gm)].flatMap(([, written, comment]) => {
+  const action = written.replace(/^(["'])(.*)\1$/, '$2');
+  const version = versions.get(action);
+  return written === action && comment === ` # ${version}` ? []
+    : [`a comment has to name the version of ${action}. The line has to end exactly so, without quotation marks and with one space before the #: uses: ${action} # ${version ?? '<version>'}`];
+});
 
 /** What differs from the reviewed workflow. @param {string} text @returns {string[]} */
 const mistakesInSection = text => [...differences(readYaml(text, 'section.yml'), reviewed), ...unnamed(text)];
+
+/** What differs from the reviewed parts of ci.yml. @param {string} text @returns {string[]} */
+function mistakesInChecks(text) {
+  const { env, defaults, jobs } = /** @type {Record<string, any>} */ (readYaml(text, 'ci.yml'));
+  const { site, section, 'ci-ok': all } = jobs;
+  const tests = site.steps.filter((/** @type {{ run?: string }} */ { run }) => run?.includes('verify'));
+  const found = differences({ env, defaults, site: { ...site, steps: tests }, section, 'ci-ok': all }, reviewedChecks);
+  for (const name of Object.keys(jobs)) if (name !== 'ci-ok' && !all?.needs?.includes(name)) found.push(`CI OK does not need the job ${name}`);
+  return found;
+}
 
 /** Every value of a workflow with the way to it. @param {unknown} value @param {string[]} [at] @returns {{ at: string[], value: unknown }[]} */
 const valuesOf = (value, at = []) => [{ at, value }, ...isRecord(value) ? Object.entries(value).flatMap(([key, child]) => valuesOf(child, [...at, key])) : []];
@@ -120,10 +166,12 @@ function mistakes(text) {
   for (const { at, value } of valuesOf(workflow)) {
     const key = at.at(-1);
     if (key === 'secrets') found.push(`${at.join('.')}: there are no secrets`);
+    if (key?.includes('${{')) found.push(`${at.join('.')}: an expression cannot be a name`);
     if (typeof value !== 'string') continue;
-    // One named value of `github` is fine. All of them, or one by a computed name, can be the token.
-    for (const [expression] of value.matchAll(/\$\{\{[^]*?\}\}/g)) {
-      if (/\bsecrets\b|\bgithub\b(?!\.(?!token\b)[a-z_]+)/i.test(expression)) found.push(`${at.join('.')}: it reads a secret or the token`);
+    // One named value of `github` is fine. All of them, or one by a computed name, can be the token. The whole value
+    // counts, because an expression can have `}}` in a text, and because an `if` is one without the marks around it.
+    if ((key === 'if' || value.includes('${{')) && /\bsecrets\b|\bgithub\b(?!\.(?!token\b)[a-z_]+)/i.test(value)) {
+      found.push(`${at.join('.')}: it reads a secret or the token`);
     }
     if (key === 'run' && value.includes('${{')) found.push(`${at.join('.')}: a value goes into the shell. Use env`);
     if (key === 'uses' && value !== own) {
@@ -141,10 +189,16 @@ function refuse(text, check, copies) {
   for (const [name, place, change, message] of copies) {
     const copy = text.replace(place, () => change);
     assert.notEqual(copy, text, `${name}: the copy has no change`);
-    const found = check(copy);
+    /** @type {string[]} */
+    let found;
+    try {
+      found = check(copy);
+    } catch (error) {
+      found = [/** @type {Error} */ (error).message];
+    }
     assert(found.some(mistake => message.test(mistake)), `${name} was accepted, or refused for something else: ${found.join('; ')}`);
   }
-  console.log(`Refused:\n${copies.map(([name]) => `  ${name}`).join('\n')}`);
+  console.log(`Refused ${copies.length} copies:\n${copies.map(([name]) => `  ${name}`).join('\n')}`);
 }
 /** Each copy says the same in other words. @param {string} text @param {(text: string) => string[]} check @param {[name: string, place: string, change: string][]} copies */
 function accept(text, check, copies) {
@@ -165,6 +219,16 @@ const rust = `${actions.rust[0]} # 1.97.1`;
 const [limit, last, node] = ['    timeout-minutes: 20\n', 'run: node section.mjs "$SECTION" "$FOLDER" --here', '          package-manager-cache: false\n'];
 const event = 'EVENT: ${{ github.event_name }}';
 const strange = 'a'.repeat(40);
+const build = '      - name: Build and test the section';
+/** What GitHub reads behind a comment, and the parser here does not. @type {[name: string, place: string, hidden: string][]} */
+const hidden = [
+  ['no build', build, '        if: false'],
+  ['a variable for the job', '    timeout-minutes: 20', '    env: { NODE_OPTIONS: --import=./x.mjs }'],
+  ['more code in the site', '          path: site', '          submodules: recursive'],
+];
+/** @param {string} character */
+const code = character => `U+${character.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}`;
+const form = /The line has to end exactly so, .*: uses: actions\/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6\.1\.0$/;
 refuse(text, mistakesInSection, [
   // The site's own files come from the commit that was called.
   ['the site at main', 'ref: ${{ job.workflow_sha }}', 'ref: main', /^jobs\.section\.steps\.2\.with\.ref: "main"$/],
@@ -228,8 +292,22 @@ refuse(text, mistakesInSection, [
   ['a machine of its own', 'runs-on: ubuntu-24.04', 'runs-on: self-hosted', /^jobs\.section\.runs-on/],
   ['one more job', 'jobs:\n', 'jobs:\n  other:\n    runs-on: ubuntu-24.04\n    steps: []\n', /^jobs\.other/],
   ['a variable for all', 'jobs:\n', 'env:\n  NODE_OPTIONS: --import=./x.mjs\njobs:\n', /^env/],
+  // A version in another form than the one that is looked for, with a message that shows it.
+  ['two spaces before the version', checkout, `${actions.checkout[0]}  # v6.1.0`, form],
+  ['an action in quotation marks', checkout, `"${actions.checkout[0]}" # v6.1.0`, form],
+  ['more words behind the version', checkout, `${checkout} of this year`, form],
+  // Two files that are not the same to GitHub, and could be to the parser here.
+  ...['\r', '\u0085', '\u2028', '\u2029'].flatMap(character => hidden.map(([name, place, line]) => /** @type {Copy} */ ([
+    `${name}, behind ${code(character)}`, `${place}\n`, `${place} # x${character}${line}\n`, new RegExp(`^section\\.yml:\\d+: the character ${code(character).replace('+', '\\+')} `),
+  ]))),
+  ['a byte order mark', text, `\ufeff${text}`, /^section\.yml:1: the character U\+FEFF /],
+  ['a condition that starts with ?', `${build}\n`, `${build}\n        with: { ?if: false }\n`, /"\?if" cannot start with \?/],
+  ['a name of an anchor that GitHub ends earlier', limit, limit.replace('20', '&a:1 20'), /the name of an anchor/],
+  ['a key twice', 'permissions:', 'permissions: write-all\npermissions:', /the key "permissions" is there twice$/],
+  ['a key twice, in other capitals', `${build}\n`, `${build}\n        NAME: other\n`, /the key "(?:name|NAME)" is there twice$/],
+  ['a key twice, through an alias', `${limit}`, `    &t timeout-minutes: 20\n    *t : 20\n`, /a key has to be a plain value, not an alias/],
+  ['a key that every object has', limit, `${limit}    __proto__: {}\n`, /^jobs\.section\.__proto__: \{\}$/],
 ]);
-assert.throws(() => mistakesInSection(text.replace('permissions:', 'permissions: write-all\npermissions:')), /no plain YAML/);
 accept(text, mistakesInSection, [
   ['another comment', '# If the project names', '# When a project names'],
   ['a value in quotation marks', 'path: project', 'path: "project"'],
@@ -245,8 +323,36 @@ refuse(ci, mistakes, [
   ['ci: an action that nobody reviewed', rust, `someone/tool@${strange} # v1.0.0`, /is not one of the reviewed actions/],
   ['ci: a write permission', 'contents: read', 'contents: write', /the token has to read contents/],
   ['ci: a value in the shell', 'run: npm run commands', 'run: npm run ${{ github.head_ref }}', /a value goes into the shell/],
+  ['ci: a secret behind }} in a text', '${{ github.workflow }}', "${{ format('}}', secrets.X) }}", /concurrency\.group: it reads a secret or the token/],
+  ['ci: the token behind }} in a text', '${{ github.workflow }}', "${{ format('}}', github.token) }}", /concurrency\.group: it reads a secret or the token/],
+  ['ci: the token in a condition', 'if: always()', "if: always() && github.token != ''", /ci-ok\.if: it reads a secret or the token/],
+  ['ci: a secret in a condition', 'if: always()', "if: always() && secrets.X != ''", /ci-ok\.if: it reads a secret or the token/],
+  ['ci: a secret as a name', "  CARGO_INCREMENTAL: '0'\n", "  ${{ secrets.X }}: '0'\n", /an expression cannot be a name/],
 ]);
-accept(ci, mistakes, [['ci: another value of github', '${{ github.ref }}', '${{ github.ref_name }}']]);
+accept(ci, mistakes, [
+  ['ci: another value of github', '${{ github.ref }}', '${{ github.ref_name }}'],
+  ['ci: a value of github in a condition', 'if: always()', "if: always() && github.event_name != 'push'"],
+]);
+
+assert.deepEqual(mistakesInChecks(ci), []);
+const [trial, verify] = [ci.slice(ci.indexOf('  section:\n'), ci.indexOf('  ci-ok:\n')), '      - run: npm run verify\n'];
+refuse(ci, mistakesInChecks, [
+  ['ci: CI OK without the trial', '[site, commands, section]', '[site, commands]', /^ci-ok\.needs\.2: missing$/],
+  ['ci: no trial', trial, '', /^section: missing$/],
+  ['ci: neither the trial nor its need', `${trial}  ci-ok:\n    name: CI OK\n    if: always()\n    needs: [site, commands, section]`,
+    '  ci-ok:\n    name: CI OK\n    if: always()\n    needs: [site, commands]', /^section: missing$/],
+  ['ci: a trial that never runs', '  section:\n', '  section:\n    if: false\n', /^section\.if: false$/],
+  ['ci: a trial of the workflow at a commit', 'uses: ./', `uses: owner/other/.github/workflows/section.yml@${strange} # `, /^section\.uses/],
+  ['ci: CI OK is always green', 'test "$result" = success', 'true', /^ci-ok\.steps\.0\.run/],
+  ['ci: CI OK does not run after a failure', '    if: always()\n', '', /^ci-ok\.if: missing$/],
+  ['ci: tests whose failure is dropped', verify, '      - run: npm run verify || true\n', /^site\.steps\.0\.run: "npm run verify \|\| true"$/],
+  ['ci: no tests', verify, '', /^site\.steps\.0: missing$/],
+  ['ci: tests that never run', verify, `${verify}        if: false\n`, /^site\.steps\.0\.if: false$/],
+  ['ci: a site whose failure does not count', '    name: build and check the site\n', '    name: build and check the site\n    continue-on-error: true\n', /^site\.continue-on-error: true$/],
+  ['ci: another shell', 'jobs:\n', 'defaults: { run: { shell: "true {0}" } }\njobs:\n', /^defaults/],
+  ['ci: a job that CI OK does not need', 'jobs:\n', 'jobs:\n  other:\n    runs-on: ubuntu-24.04\n    steps: []\n', /^CI OK does not need the job other$/],
+]);
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).scripts.verify, reviewedVerify, 'npm run verify is not the reviewed one');
 
 // The first step, as the shell of a runner runs it.
 const [site, other] = ['owner/site', 'owner/project'];
