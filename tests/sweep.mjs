@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
+import { join, relative } from 'node:path/posix';
 import { AxeBuilder } from '@axe-core/playwright';
 import { base, book, guide, origin, revision, sidebar, site } from '../src/guide.mjs';
 import { pagesOf } from '../src/list.mjs';
@@ -20,8 +21,10 @@ export const missingPaths = [`${site}absent/`, `${base}nested/absent/`];
 
 /** @type {Set<string>|undefined} */
 let known;
-/** The address of each file. @param {string} root */
-const routesOf = root => known ??= new Set(readdirSync(root, { recursive: true, encoding: 'utf8' }).map(file => site + file.replace(/(^|\/)index\.html$/, '$1')));
+/** The addresses of each file: that of a folder leads to its index.html too. @param {string} root */
+const routesOf = root => known ??= new Set(readdirSync(root, { recursive: true, encoding: 'utf8', withFileTypes: true })
+  .filter(entry => entry.isFile()).map(entry => site + relative(root, join(entry.parentPath, entry.name)))
+  .flatMap(path => [path, path.replace(/\/index\.html$/, '/')]));
 
 /** Follow the links of a page, as the browser reads them. @param {import('playwright').Page} page @param {Pick<Look, 'local'|'external'>} look */
 export async function checkLinks(page, { local, external }) {
