@@ -63,6 +63,22 @@ function linked(text, file) {
 }
 
 try {
+  // Each takes less than half a second. If a search started over at each quote or line, it would take minutes.
+  // So each runs in a program of its own, which is stopped at the limit, and before anything here reads a large file.
+  const module = new URL('../src/declarations.mjs', import.meta.url).href;
+  for (const [name, part, start] of [['a text without its end', '\\"', '"'], ['a declaration in every line', 'fn x() {}\n', ''], ['a here-document without a line', '<<A ', ''], ['macros in macros', 'macro_rules! x { ', '']]) {
+    for (const file of ['x.rs', 'x.py', 'x.sh']) {
+      const { error, status, stderr } = spawnSync(process.execPath, ['--input-type=module', '--eval', `
+        import { namesIn } from ${JSON.stringify(module)};
+        const [part, start] = ${JSON.stringify([part, start])};
+        namesIn('${file}', start + part.repeat(Math.floor((${limits.source} - start.length) / part.length)));`],
+      { timeout: 15_000, killSignal: 'SIGKILL', encoding: 'utf8' });
+      assert(!error, `${file}: ${name} takes more than 15 seconds (${error?.message})`);
+      assert.equal(status, 0, stderr);
+    }
+  }
+  console.log('Source files of 1 MB, made to be slow: read in time');
+
   const here = '/open-control-docs/sample/';
   const there = 'https://github.com/owner/sample/blob/b/';
   for (const [file, href, address] of [
@@ -180,22 +196,6 @@ docs/design.md: the link "missing.svg" leads to no file of the project` });
 
   assert.deepEqual(['b', 'c', 'd', '', 'a\nb'].map(name => findItem('\na\nb\nb\n\nc', name)),
     [{ count: 2, line: 3 }, { count: 1, line: 6 }, { count: 0, line: 0 }, { count: 0, line: 0 }, { count: 0, line: 0 }]);
-
-  // Each takes less than half a second. If a search started over at each quote or line, it would take minutes.
-  // So each runs in a program of its own, which is stopped at the limit.
-  const module = new URL('../src/declarations.mjs', import.meta.url).href;
-  for (const [name, part, start] of [['a text without its end', '\\"', '"'], ['a declaration in every line', 'fn x() {}\n', ''], ['a here-document without a line', '<<A ', ''], ['macros in macros', 'macro_rules! x { ', '']]) {
-    for (const file of ['x.rs', 'x.py', 'x.sh']) {
-      const { error, status, stderr } = spawnSync(process.execPath, ['--input-type=module', '--eval', `
-        import { namesIn } from ${JSON.stringify(module)};
-        const [part, start] = ${JSON.stringify([part, start])};
-        namesIn('${file}', start + part.repeat(Math.floor((${limits.source} - start.length) / part.length)));`],
-      { timeout: 15_000, killSignal: 'SIGKILL', encoding: 'utf8' });
-      assert(!error, `${file}: ${name} takes more than 15 seconds (${error?.message})`);
-      assert.equal(status, 0, stderr);
-    }
-  }
-  console.log('Source files of 1 MB, made to be slow: read in time');
 } finally {
   rmSync(root, { recursive: true, force: true });
 }
