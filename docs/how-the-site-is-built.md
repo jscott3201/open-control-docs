@@ -301,7 +301,7 @@ A pull request in a project can only be held to what is true of any text, or to 
 | -- | -- | -- |
 | The list, the pages, the chapters, their names, links and HTML, as described above | yes | yes |
 | Every link, heading, picture and file of the built section; every address and heading of the old book | yes | yes |
-| Each chapter compared with its Markdown: headings, tables, code, links | yes | yes |
+| Each chapter compared with its Markdown: headings, tables, code, links; the order of the chapters with that of the engine's old book, in its `scripts/docs/stage.py` | yes | yes |
 | Drafts stay off the site and design notes out of the search; code in a table stays text | yes | yes |
 | The Rust reference: warnings, features, no private item, its links back to the guide, the checksums in `build.json` | yes | yes |
 | Each page in a browser, at five widths and in both themes: nothing too wide, axe, links, no request that leaves the site, version in print | yes, with one chapter and one design note for all | yes |

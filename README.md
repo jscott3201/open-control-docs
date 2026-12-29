@@ -27,7 +27,7 @@ npm run preview
 
 Then open <http://localhost:4321/open-control-docs/>.
 
-`npm run verify` fetches the engine at its pin into `sources/engine`, checks types and style, builds the site into `dist/` and tests the result: links, headings, texts, colours, fonts, keyboard, search, print, and reading without scripts, on the start page too. It also plants mistakes in the engine's texts, which have to be refused. It takes about four minutes.
+`npm run verify` fetches the engine at its pin into `sources/engine`, checks types and style, builds the site into `dist/` and tests the result: links, headings, texts, colours, fonts, keyboard, search, print, and reading without scripts, on the start page too. It also plants mistakes in the engine's texts, which have to be refused. It takes four to five minutes.
 
 `npm run commands` follows the engine's guide: it clones the release, runs the commands of the pages and builds a small project against it. It takes about half a minute and needs a network.
 
