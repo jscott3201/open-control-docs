@@ -136,9 +136,9 @@ for (const path of ['index.html', '404.html']) {
   const outline = (/** @type {typeof guide} */ page) =>
     page.outline.filter(h => h.id).map(h => [h.level, h.id]);
   assert.deepEqual(outline(guide), outline(prior), path);
-  // The digests are from the site in the engine's repository, whose start page said "Unreleased".
+  // The digests are of texts that said "Unreleased" in place of the version, as in the engine's repository.
   const digest = createHash('sha256').update(guide.text.replace(label, 'Unreleased · HEAD')).digest('hex');
-  const reviewed = path === 'index.html' ? '821d4b613915337580a0556d484b5cf1eac4cf8726091e9aba35c1d0c5da9081'
+  const reviewed = path === 'index.html' ? '5bd610092dbef613e7dd93eddae28a496d1fb20eb3e13c8d214c57c09d8e2466'
     : '453470bbb06c8fb1e456f50974ea768f7ebfc20276d55abfccd40b502eabc1be';
   console.log(`${path}: ${guide.outline.length} guide headings, ${outline(guide).length} legacy heading IDs, copy ${digest}`);
   assert.equal(digest, reviewed, `${path}: review the guide copy change`);

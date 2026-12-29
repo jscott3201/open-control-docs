@@ -525,8 +525,22 @@ sample: docs/guide/named.md:7: the Rust reference has no page oce_api/struct.eng
 sample: docs/guide/named.md:7: the Rust reference has no page oce_api/struct.Missing.html` });
   console.log('Rust reference: a page and a heading that are there; a missing page, other capitals and a missing heading refused, with their lines');
 
-  // And a real site, built from the accepted examples.
+  // A page of this repository in the section is a second source for an address, or in no list. Next to it,
+  // it is one like any other. Each run has a new cache, as in CI: with an old one, Astro finds the first itself.
+  const beside = join(siteRoot, 'src/content/docs/samples/first.md');
+  write(beside, '---\ntitle: Beside\n---\nBeside\n');
   git(project.root, 'clean', '--quiet', '--force', 'docs');
+  await sync(siteConfig(list));
+  const second = '---\ntitle: Second source\n---\nText\n';
+  for (const [file, address] of [['sample/start/first.mdx', 'sample/start/first'], ['sample/index.md', 'sample'], ['sample/old.md', 'sample/old']]) {
+    const path = join(siteRoot, 'src/content/docs', file);
+    write(path, second);
+    await assert.rejects(sync(siteConfig(list)), { message: `The pages below /sample/ come from docs/site.json of the project sample. Take these files out of this repository:\nsrc/content/docs/${file}: the address /${address}/` });
+    rmSync(path);
+  }
+  console.log('A page of this repository beside the section of a project accepted; in it, at the address of another page or at its own: refused');
+
+  // And a real site, built from the accepted examples.
   await build(siteConfig(list));
   /** @param {string} path */
   const built = path => load(readFileSync(join(siteRoot, 'dist/sample', path, 'index.html'), 'utf8'));
@@ -595,20 +609,6 @@ sample: docs/guide/named.md:7: the Rust reference has no page oce_api/struct.Mis
   assert.doesNotMatch(readFileSync(join(siteRoot, 'dist/sample/start/first/index.html'), 'utf8'), /comment of an author/i);
   // A directive is refused in a page of the project, and still works in one of this repository.
   assert.equal(load(readFileSync(join(siteRoot, 'dist/index.html'), 'utf8'))('main aside.starlight-aside').length, 1);
-
-  // A page of this repository in the section is a second source for an address, or in no list. Next to it,
-  // it is one like any other. Each run has a new cache, as in CI: with an old one, Astro finds the first itself.
-  const beside = join(siteRoot, 'src/content/docs/samples/first.md');
-  write(beside, '---\ntitle: Beside\n---\nBeside\n');
-  await sync(siteConfig(list));
-  const second = '---\ntitle: Second source\n---\nText\n';
-  for (const [file, address] of [['sample/start/first.mdx', 'sample/start/first'], ['sample/index.md', 'sample'], ['sample/old.md', 'sample/old']]) {
-    const path = join(siteRoot, 'src/content/docs', file);
-    write(path, second);
-    await assert.rejects(sync(siteConfig(list)), { message: `The pages below /sample/ come from docs/site.json of the project sample. Take these files out of this repository:\nsrc/content/docs/${file}: the address /${address}/` });
-    rmSync(path);
-  }
-  console.log('A page of this repository beside the section of a project accepted; in it, at the address of another page or at its own: refused');
 
   // Astro only warns when two pages have one address, and drops one.
   write(join(siteRoot, 'src/pages/sample/start/first/index.astro'), '<p>x</p>\n');
