@@ -139,6 +139,7 @@ A page starts with its title, `# Title`, in its first line, and has no other hea
 
 * **A link to another page or chapter** is the relative path of its Markdown file, with a heading if needed: `[Test it](sequence.md#check-both)`. The site turns it into the address, and refuses a file that is not on the site and a heading that is not in the page. `npm test` checks the headings in chapters.
 * **A link that leaves the site** is a whole address with `https://`.
+* **A link into another section** is a whole address too: `https://jscott3201.github.io/open-control-docs/engine/start/install/`. The build looks it up in the list of the pinned version of that section, and refuses it if no page or file there has the address. It needs no build of that section for this. A heading in such a link is checked only where all sections are built, in this repository. A project whose release has no `docs/site.json` yet has no such list, so no link can lead into its section.
 
 What changes with a release has a name, which the build replaces before it reads the Markdown:
 
@@ -180,7 +181,7 @@ The build refuses these in a chapter, as it does in a page: an address that star
 * **A line of a Rust, Python or shell file**, such as `../src/frame.rs#L14`. A link names a declaration, not a line, because the next change moves the line.
 * **A place in a folder**, such as `../src#frame`.
 
-The links of all chapters together can name 2,000 items, in source files of 20 MB, and no such file can have more than 1 MB. Today they name fewer than 200, in little more than 1 MB.
+The links of all chapters together can name 2,000 items, in source files of 20 MB, and no such file can have more than 1 MB. Today they name fewer than 200, in little more than 1 MB. A chapter has at most 1 MB as well.
 
 ### HTML in a page
 
@@ -219,11 +220,25 @@ The library's pages are written by its own generator into a folder that is not t
 
 ## Code that runs in the build
 
-A page runs nothing: it is Markdown, not MDX, so it has no components, imports or expressions. Two builds do run code of a project, and a pull request can change that code: the library's generator, and the Rust reference, whose build can run build scripts and macros. So every build of a section follows these rules:
+A page runs nothing: it is Markdown, not MDX, so it has no components, imports or expressions. But a build of a section also runs code of its project, and a pull request can change that code:
+
+* **The Rust reference.** Cargo runs the build scripts and macros of the engine's crates and of all that they depend on. Which toolchain and which other programs it starts, the engine says in `rust-toolchain.toml` and `.cargo/config.toml`.
+* **Python of the engine, in the build.** `scripts/authority_claims/render.py`, with its `model.py`, writes the lines that test how code in a table is shown.
+* **Python of the engine, in the tests.** `scripts/docs/check_integrity.py` starts `stage.py` beside it, which loads `scripts/product_contract/check.py`. They write the chapters as the old book had them, for the comparison.
+* **The library's generator**, once the library has a section.
+
+`src/processes.mjs` gives these programs the few variables that they need and nothing else. That keeps mistakes out, and is no wall: they run with the rights of the job. So every build of a section follows these rules:
 
 * For a pull request it runs on the plain `pull_request` event, never on `pull_request_target`.
 * Its token can only read, and it gets no secrets.
+* It has no access to GitHub's cache, neither to read nor to write: `cache-mode: none`, which GitHub [enforces with the token for the cache](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#cache-mode). A job usually can write. On a pull request, that reaches only its own runs, but after a push, on a schedule and by hand it reaches those of the branch.
 * It never runs in a job that can write. The job that attaches the built site to a draft release takes the file from the build. The job that publishes takes the approved file from the release. Neither of them builds anything.
+
+`tests/workflows.mjs` holds this for `section.yml`. It has the whole workflow once more, as it was reviewed, and refuses any difference in what it reads: another trigger, permission, action, input, condition or command, and an expression in another place. So a change of the workflow changes the reviewed copy in the same pull request, where a reader sees both. Copies with one mistake each prove that the comparison finds it. The events are the choice of the calling workflow, so `section.yml` itself stops at one such as `pull_request_target`.
+
+In `ci.yml` the test compares only some parts with a reviewed copy: the workflow's `env` and `defaults`, the whole jobs `section` and `ci-ok`, and of the jobs `site` and `commands` their own settings and the step `npm run verify` or `npm run commands`, not their other steps. In `package.json` it compares the scripts `verify`, `sources`, `check`, `lint`, `build` and `test`, and refuses `preverify` and `postverify`. A step before `npm run verify` or `npm run commands` that changes `package.json`, `.npmrc`, the path or the environment is not seen. A change of a compared part changes the reviewed copy in the same pull request too. For all of `ci.yml` there are rules, such as no secret, no token and no `continue-on-error`.
+
+GitHub reads a workflow with another parser than the test does. Where the two are known to differ, a line could count for GitHub and be part of a comment here. So `src/yaml.mjs` refuses such a file: one with a carriage return alone, U+0085, U+2028 or U+2029, which end a line for GitHub only, and a few rarer forms that it names. We found them by comparing it with the reader that GitHub publishes. That is no proof that there are no others. The two also compare keys in another way for a few letters, such as `ς` and `σ` or `µ` and `μ`: GitHub calls such a pair the same key and refuses the file, and the check here refuses some pairs that GitHub accepts, so neither lets one key win over another.
 
 ## Sections
 
@@ -244,11 +259,87 @@ Design notes are not part of the site. They stay in their project, and a page ma
 ## Checks
 
 * **Here, on each pull request:** all sections at their pins, all tests of the site.
-* **In a project, on a pull request that changes its texts:** the project calls the workflow `section.yml` of this repository at a full commit. That workflow fetches its own files at the same commit, takes the texts from the pull request, and builds and tests that section alone. A link into another section is checked against the list of addresses of the pinned version.
-* **On a local machine:** one script does the same. It reads the commit from the project's workflow file, so there is only one place to change it.
+* **In a project, on a pull request that changes its texts:** the project calls the workflow `section.yml` of this repository at a full commit. That workflow fetches its own files at the same commit, takes the texts from the pull request, and builds and tests that section alone.
+* **On a local machine:** `section.mjs` does the same. The workflow runs that file too, so both give the same result for the same commit. It reads the commit of this repository from the project's workflow file, so there is only one place to change it.
 * **The commands and examples in the engine's texts** are run in the engine, where the build that they need exists already.
 
-A text that needs a new feature of the site takes two steps: the feature lands here, then the project moves its commit together with the text.
+### Call it from a project
+
+This job goes into a workflow of the project that runs on `pull_request`:
+
+```yaml
+jobs:
+  docs-section:
+    permissions:
+      contents: read
+    uses: jscott3201/open-control-docs/.github/workflows/section.yml@<full commit>
+    with:
+      section: engine
+```
+
+* **`uses`** has all 40 characters of the commit. `section.mjs` refuses every other form, two calls at two commits, and a call with a condition such as `if: false`, on this job or on any before it in the chain of `needs`. That finds a mistake, and does not prove that the call runs. It does not see a condition that names a value or a function and is false all the same, such as `github.event_name == 'never'` or `false && always()`, nor one such as `failure()`, nor a matrix without entries, such as `a: []`, one with everything excluded or `fromJSON('[]')`, nor what the workflow's own `on` leaves out.
+* **The size of the workflows** in the project. `section.mjs` reads at most 100 files, 200,000 bytes in one and 500,000 in all together. The engine has 10 files with 162 kB, and the largest has 68 kB.
+* **The commit is on `main` of this repository.** `section.mjs` checks that on a developer's machine. Nothing checks it on GitHub, where a commit of a branch or even of a fork would run too. So whoever reviews the pull request looks it up. After a merge here, that is the commit on `main` and not the last one of the branch.
+* **`permissions`** can be left out if the whole workflow has no more than `contents: read`. The called workflow cannot have more than the caller gives it, and it asks for no more.
+* **No `secrets`**, not even `secrets: inherit`.
+* **`section`** is the name of the section. The other input, `pinned`, is for this repository: `ci.yml` calls `section.yml` with it for the texts at the pin, so a change that breaks the workflow fails here first. In a project it would give a green check that never read the project's texts, so `section.yml` refuses it there, and `section.mjs` does too.
+* **No `timeout-minutes`** in this job. GitHub [does not allow it](https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations#supported-keywords-for-jobs-that-call-a-reusable-workflow) in a job that calls a workflow. `section.yml` has its own limit, 20 minutes.
+* **The one required check of the project has to wait for this job**, and to fail if it was left out by mistake.
+* **The name of the check** is that of the calling job and `build and test the section`, with a slash between them.
+
+GitHub tells a called workflow which repository and commit it comes from, in `job.workflow_repository` and `job.workflow_sha` ([GitHub's documentation](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#job-context)). `section.yml` checks out its own files with them.
+
+On your machine, in a clone of this repository, with the project's checkout at the commit to test:
+
+```sh
+node section.mjs engine ../open-control-engine
+```
+
+**This runs code of that commit on your machine, with your rights and your home folder**, as [the list above](#code-that-runs-in-the-build) says. So do not run it on a stranger's pull request, unless it is in a container or on a machine that you can throw away. On GitHub, the job has a machine of its own, no secret, and a token that can only read.
+
+It needs what a build of the site needs, and Python 3; [the README](../README.md#build-and-check-the-site) lists it. This clone needs its packages too, from `npm ci`, to read the workflow. A changed or new file in the project's checkout is refused, because the pull request would not have it. The site is fetched at the called commit into `sources/open-control-docs/`, and the project's commit goes into `sources/pull-request/` there. The called commit has to be on `main` of this repository or in the history of your clone. GitHub also gives out the commits of forks under this repository's name, and your machine would run them. With `--here` behind it, the command takes the files of your clone instead, for a change of the site together with a text.
+
+On a pull request, GitHub checks out the merge of the branch with its target. If the target has moved on, the check there sees more than your branch.
+
+The trial in `ci.yml` calls the workflow from this repository, at the pin. So the first pull request of a project that calls it has to show the rest:
+
+* The log of the job names this repository and the called commit where it checks out the site. `job.workflow_repository` and `job.workflow_sha` are only the same as the caller's in the trial.
+* The project's checkout is the merge commit of the pull request, and `pinned` is `false` in the inputs that the log lists.
+* A broken link turns the check red, and with it the required check of the project.
+* A pull request from a fork works.
+* The project keeps the scripts that [the build runs](#code-that-runs-in-the-build). For the engine those are `check_integrity.py` and `stage.py` in `scripts/docs/`, `scripts/product_contract/check.py`, and `render.py` with `model.py` in `scripts/authority_claims/`.
+
+### Who moves the commit
+
+Nobody but the project moves it, by hand, in a pull request there:
+
+* **With a text that needs something new of the site.** The feature lands here first. Then the project moves the commit in the same pull request as the text.
+* **When a check here changes**, such as a new rule for a page, and after a documentation release. Whoever merged the change here opens that pull request in the project. Until then, the project tests its texts by the old rules, and a text that breaks a new one shows up only when the pin moves.
+
+GitHub's Dependabot can do this, but not yet. It [updates the commit of a called workflow](https://docs.github.com/en/code-security/concepts/supply-chain-security/dependabot-version-updates), and it needs a tag for that: [its code](https://github.com/dependabot/dependabot-core/blob/b6ba589ca30383994116ac28643e89a5012f81f6/github_actions/lib/dependabot/github_actions/update_checker.rb) proposes nothing for a repository without a version tag, and this one has none before its first documentation release. After that, Dependabot moves a commit that has no tag to the latest one of the branch, and a commit with a tag to that of the next tag. A project also has to switch on version updates for `github-actions` in `.github/dependabot.yml`. It [waits three days](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference#cooldown-) after a release before it proposes it, unless `cooldown` says otherwise. A text that needs a new feature still moves the commit itself.
+
+### What is tested where
+
+A pull request in a project can only be held to what is true of any text, or to what this repository can relax first. A test that repeats a sentence of the engine would refuse the pull request that improves it, and the change here could not come first either: the pin still has the old sentence. So those tests stay here, at the pin.
+
+| Check | In a project's pull request | Here, at the pin |
+| -- | -- | -- |
+| The list, the pages, the chapters, their names, links and HTML, as described above | yes | yes |
+| Every link, heading, picture and file of the built section; every address and heading of the old book | yes | yes |
+| Each chapter compared with its Markdown: headings, tables, code, links; the order of the chapters with that of the engine's old book, in its `scripts/docs/stage.py` | yes | yes |
+| Drafts stay off the site and design notes out of the search; code in a table stays text | yes | yes |
+| The Rust reference: warnings, features, no private item, its links back to the guide, the checksums in `build.json` | yes | yes |
+| Each page in a browser, at five widths and in both themes: nothing too wide, axe, links, no request that leaves the site, version in print | yes, with one chapter and one design note for all | yes |
+| Types and style of this repository, and the tests that break something on purpose | no | yes |
+| What repeats the engine's pages: commands, sentences, two headings, the digest of the start page | no | yes |
+| The release and the content id of the library that the engine's README names, compared with the guide | no | yes |
+| Colours, fonts, keyboard, search and its order, reading without scripts, the way from the guide into the Rust reference and back | no | yes |
+| The order in which the crates of the Rust reference are built | worked out from Cargo | compared with a reviewed list |
+| A release, its tag and its corrected texts | no, a pull request has none | yes |
+
+What only the pin is tested for belongs to the site and not to a text, or changes together with this repository. A mistake there cannot reach a reader: nothing is published before the pin moves, and the pull request that moves it runs all of it.
+
+`tests/pull-request.mjs` plants a mistake of each kind in the pinned texts: a link to no file, to no heading and to no page of another section, an unknown name, a file that is not in the list, in it twice or only in it, and a path in `{{file: …}}` and `{{include: …}}` that is not there. Each has to stop the build with a message that names the file.
 
 ## Releases
 

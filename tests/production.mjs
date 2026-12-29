@@ -1,67 +1,24 @@
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
-import { readdirSync } from 'node:fs';
-import { availableParallelism } from 'node:os';
 import { apiJourney } from './api-journey.mjs';
 import { preview } from 'astro';
 import { chromium } from 'playwright';
-import { AxeBuilder } from '@axe-core/playwright';
-import { base, book, origin, section, sidebar, revision, site } from '../src/guide.mjs';
-import { address, checkExternal } from './links.mjs';
+import { base, book, site } from '../src/guide.mjs';
+import { address } from './links.mjs';
 import { otherEngine } from './fixture.mjs';
-import { themeChecks } from './theme.mjs';
 import { checkFirst, narrowing, searchControls } from './search.mjs';
-import { printed, printedOutside } from './versions.mjs';
-import { assets } from '../src/chapters.mjs';
-import legacy from './book-v0.11.0.json' with { type: 'json' };
+import { checkLinks, destinationsAlone, missingPaths, printIdentity, reviewedDestinations, sweep } from './sweep.mjs';
+import { themeChecks } from './theme.mjs';
 
-const routes = [site, base, ...sidebar.flatMap(group => group.items.map(item => `${site}${item.slug}/`))];
 const chapters = [`${book}architecture.html`, `${book}design/replay.html`, `${base}quickstart.html`, `${base}toc.html`, `${base}print.html`];
-const destinations = new Set([...routes, ...[...Object.keys(legacy.pages), ...assets].map(address)]);
-for (const file of readdirSync(`dist/${section}api/oce_api`)) {
-  if (file.endsWith('.html')) destinations.add(`${base}api/oce_api/${file}`);
-}
-// One page answers for every wrong address, above the engine's section and in it.
-const missingPaths = [`${site}absent/`, `${base}nested/absent/`];
 const screenshots = process.env.DOCS_SCREENSHOTS;
 if (screenshots) await mkdir(screenshots, { recursive: true });
 const warning = await otherEngine();
 const server = await preview({ server: { host: '127.0.0.1', port: 46371 } });
 const local = `http://127.0.0.1:${server.port}`;
-const external = new Set();
-/** @type {string[]} */
-const problems = [];
-
-/** @param {import('playwright').Page} page */
-async function checkLinks(page) {
-  const links = await page.locator('a[href]').evaluateAll(nodes =>
-    nodes.map(node => ({ href: /** @type {HTMLAnchorElement} */ (node).href, citation: node.getAttribute('data-citation') })));
-  const file = new URL(page.url()).pathname.slice(site.length);
-  for (const { href, citation } of links) {
-    const url = new URL(href);
-    if (url.origin !== local) {
-      checkExternal(file, url, citation ?? undefined);
-      external.add(href);
-      continue;
-    }
-    // The 404's skip link targets the error document at the requested URL.
-    const errorFragment = url.hash && missingPaths.includes(url.pathname) && page.url() === local + url.pathname;
-    assert(errorFragment || destinations.has(url.pathname), `Unknown route: ${href}`);
-    if (url.hash) {
-      const found = await page.evaluate(async href => {
-        const target = new URL(href);
-        let destination = document;
-        if (target.pathname !== location.pathname || target.search !== location.search) {
-          const response = await fetch(target);
-          if (!response.ok) throw new Error(`HTTP ${response.status}: ${href}`);
-          destination = new DOMParser().parseFromString(await response.text(), 'text/html');
-        }
-        return !!destination.getElementById(decodeURIComponent(target.hash.slice(1)));
-      }, href);
-      assert(found, `Missing fragment: ${href}`);
-    }
-  }
-}
+/** @type {import('./sweep.mjs').Look} */
+const look = { local, chapters, destinations: reviewedDestinations(), screenshots, external: new Set(), problems: [] };
+const { external, problems } = look;
 
 /** @param {import('playwright').Page} page */
 async function checkFragmentControls(page) {
@@ -77,76 +34,24 @@ async function checkFragmentControls(page) {
     link.href = href;
     document.body.append(link);
   }, `${sequence}#exercise-both-decisions`);
-  await checkLinks(page);
+  await checkLinks(page, look);
   const missing = `${sequence}#check-the-revision`;
   await page.locator('#fragment-control').evaluate((link, href) => link.setAttribute('href', href), missing);
-  await assert.rejects(checkLinks(page), { message: `Missing fragment: ${missing}` });
+  await assert.rejects(checkLinks(page, look), { message: `Missing fragment: ${missing}` });
   console.log('Cross-page fragments: destination-only accepted, source-only rejected');
-}
-
-/** @param {import('playwright').Browser} browser @param {number} width @param {string} theme */
-async function sweepPages(browser, width, theme) {
-  const context = await browser.newContext({ viewport: { width, height: 900 } });
-  const page = await context.newPage();
-  page.on('pageerror', error => problems.push(error.message));
-  page.on('response', r => {
-    if (r.status() === 404 && missingPaths.some(path => r.url() === local + path) && r.request().isNavigationRequest()) return;
-    if (r.status() >= 400) problems.push(`${r.status()} ${r.url()}`);
-  });
-  await page.goto(local + base);
-  await page.locator('starlight-theme-select select:visible').first().selectOption(theme);
-  for (const path of [...missingPaths, ...routes, ...chapters]) {
-    const missing = missingPaths.includes(path);
-    const response = await page.goto(local + path);
-    assert.equal(response?.status(), missing ? 404 : 200, path);
-    assert.equal(await page.locator('html').getAttribute('data-theme'), theme);
-    const canonical = missing ? `${site}404.html` : path;
-    assert.equal(await page.locator('link[rel=canonical]').getAttribute('href'), origin + canonical);
-    assert.equal(await page.locator('h1').count(), 1);
-    if (missing) {
-      assert.equal(await page.locator('h1').innerText(), 'Page not found');
-      const chapter = page.getByRole('link', { name: 'engineering book' });
-      assert.equal(await chapter.getAttribute('href'), `${book}architecture.html`);
-    }
-    if (path.startsWith(base) && !missing) assert((await page.locator('body').textContent())?.includes(revision));
-    const overflow = await page.evaluate(async () => {
-      await document.fonts.ready;
-      return document.documentElement.scrollWidth > innerWidth;
-    });
-    if (overflow) problems.push(`${width} ${path} overflows`);
-    const cut = await page.locator('.site-title span').last().evaluate(e => e.scrollWidth > e.clientWidth);
-    if (cut) problems.push(`${width} ${path} cuts the site title`);
-    if (width === 320 || width === 1440) {
-      if (missing || theme === 'light') await checkLinks(page);
-      const { violations } = await new AxeBuilder({ page })
-        .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
-      for (const v of violations) {
-        problems.push(`${width} ${theme} ${path} ${v.id}: ${v.nodes[0]?.failureSummary} ${v.nodes[0]?.target}`);
+  // These are files of the site, and still nothing that a page links to.
+  const [wrong, right] = [['api/oce_model/index.html', 'start/install/index.html', 'index.html/', 'build.json'], ['api/oce_api/index.html', 'start/install/', 'docs/index.html', '']];
+  for (const destinations of [look.destinations, destinationsAlone()]) {
+    for (const [paths, accepted] of /** @type {const} */ ([[wrong, false], [right, true]])) {
+      for (const path of paths) {
+        const href = local + base + path;
+        await page.locator('#fragment-control').evaluate((link, address) => link.setAttribute('href', address), href);
+        const checked = checkLinks(page, { ...look, destinations });
+        await (accepted ? checked : assert.rejects(checked, { message: `Unknown route from engine/start/install/: ${href}` }));
       }
     }
-    if (screenshots && [320, 390, 1440].includes(width)) {
-      const name = canonical.slice(site.length).replaceAll('/', '-') || 'home-';
-      await page.screenshot({ path: `${screenshots}/${name}${width}-${theme}.png`, fullPage: !chapters.includes(path) });
-    }
   }
-  console.log(`${width} ${theme}: ${routes.length + chapters.length} routes + ${missingPaths.length} wrong addresses`);
-  if (width === 320) {
-    await page.locator('.sl-menu-button').click();
-    await page.locator('#starlight__sidebar').getByText('Test an economizer', { exact: true }).click();
-    assert.equal(new URL(page.url()).pathname, `${base}start/sequence/`);
-  }
-  await context.close();
-}
-
-// Each width and theme has a browser context of its own, so several can run beside each other. The
-// narrowest and the widest go first: they also run axe and follow the links, which takes longest.
-/** @param {import('playwright').Browser} browser */
-async function sweep(browser) {
-  const waiting = [320, 1440, 390, 768, 1024].flatMap(width => ['light', 'dark'].map(theme => ({ width, theme })));
-  const worker = async () => {
-    for (let next = waiting.shift(); next; next = waiting.shift()) await sweepPages(browser, next.width, next.theme);
-  };
-  await Promise.all(Array.from({ length: Math.min(4, availableParallelism()) }, worker));
+  console.log(`${look.destinations.size} addresses that a link can have: ${wrong.length} others refused, though the site has the files`);
 }
 
 /** @param {import('playwright').Browser} browser */
@@ -247,35 +152,16 @@ async function journeys(browser) {
   console.log('Mobile menu, keyboard, Pagefind, reload, 404 and no-script journey passed');
 }
 
-/** @param {import('playwright').Browser} browser */
-async function printIdentity(browser) {
-  const page = await browser.newPage();
-  for (const path of [site, `${base}print.html`, `${book}architecture.html`]) {
-    await page.goto(local + path);
-    const notice = page.locator('main .print-identity');
-    assert(await notice.isHidden(), path);
-    await page.emulateMedia({ media: 'print' });
-    assert(await notice.isVisible(), path);
-    assert.equal(await notice.innerText(), path === site ? printedOutside : printed);
-    assert(await page.locator('main h1').isVisible());
-    if (path === site) assert(await page.getByRole('table').isVisible());
-    if (screenshots) await page.screenshot({ path: `${screenshots}/${path.split('/').at(-1) || 'home'}-print.png` });
-    await page.emulateMedia({ media: 'screen' });
-  }
-  await page.close();
-  console.log('Print identity visible on the start page, the combined reference and an individual chapter');
-}
-
 try {
   const browser = await chromium.launch();
   try {
     await themeChecks(browser, local, screenshots, warning);
     await apiJourney(browser, local, screenshots);
-    await printIdentity(browser);
+    await printIdentity(browser, look, [site, `${base}print.html`, `${book}architecture.html`]);
     await searchControls(browser, local);
     await narrowing(browser, local);
     await journeys(browser);
-    await sweep(browser);
+    await sweep(browser, look);
     if (process.env.CHECK_EXTERNAL) {
       for (const href of external) {
         const response = await fetch(href, { signal: AbortSignal.timeout(20000) });

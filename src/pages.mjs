@@ -13,8 +13,9 @@ import { limits, readText, replaceNames, sourceAddress } from './names.mjs';
 
 /** @typedef {import('./sources.mjs').Project} Project */
 /** @typedef {import('./list.mjs').List} List */
-/** `projects` are those that a page can name. @typedef {{ origin: string, site: string, section: string,
- *   project: Project, projects: Map<string, Project>, list: List }} Guide */
+/** `projects` are those that a page can name. `others` has the other sections, such as `library/`, each with the
+ * addresses of its pinned version. @typedef {{ origin: string, site: string, section: string, project: Project,
+ *   projects: Map<string, Project>, others: Map<string, Set<string>>, list: List }} Guide */
 /** A link to one place of a page. @typedef {{ line: number, href: string, target: string, id: string }} Bookmark */
 /** @typedef {NonNullable<Awaited<ReturnType<import('astro/loaders').LoaderContext['renderMarkdown']>>['metadata']>} Metadata */
 
@@ -28,12 +29,26 @@ function leadsTo({ host, pathname }, site) {
   return host.replace(/\.$/, '') === own && `${path}/`.replace(/\/+/g, '/').startsWith(base);
 }
 
+/** Find a page of another section by its whole address, as a browser shows it. That section is not built here
+ * if only one is, so nothing checks a heading in it before all are built.
+ * @param {string} href @param {Pick<Guide, 'origin'|'site'|'section'|'others'>} guide */
+function inAnotherSection(href, { origin, site, section, others }) {
+  const [address, ...headings] = href.split('#');
+  const path = address.startsWith(origin + site) ? address.slice((origin + site).length) : '';
+  if (!path || path.startsWith(section)) throw Error(`the link "${href}" leads to this site. Link to the Markdown file`);
+  const [other, addresses] = [...others].find(([name]) => path.startsWith(name)) ?? [];
+  if (!other || !addresses) throw Error(`the link "${href}" leads to this site, but to none of its other sections${others.size ? ` (${[...others.keys()].join(', ')})` : ''}`);
+  if (!addresses.has(path.slice(other.length)) || headings.length > 1) throw Error(`the link "${href}" leads to no page of the section ${other} in its pinned version`);
+  return site + path + (headings[0] ? `#${headings[0]}` : '');
+}
+
 /** Find where a link leads, in a page or in a chapter. A chapter can also link to a file of the project that is
  * not on the site, by its path from there. Its links name the chapter even within it, because the page that
  * prints all chapters has them too.
  * @param {string} href @param {string} file The page or chapter that has the link. @param {Guide} guide
  * @returns {{ address: string, target?: string, id?: string }} */
-export function follow(href, file, { origin, site, section, project, list }) {
+export function follow(href, file, guide) {
+  const { origin, site, section, project, list } = guide;
   const here = 'https://page.invalid';
   if (!URL.canParse(href, here)) throw Error(`the link "${href}" has no valid address`);
   // The address as a browser reads it: without spaces and line ends, and in small letters.
@@ -41,7 +56,7 @@ export function follow(href, file, { origin, site, section, project, list }) {
   if (url.protocol !== 'https:') throw Error(`a link cannot lead to ${url.protocol} ("${href}")`);
   if (url.origin !== here) {
     if (!/^https:\/\/[^\s\\@/?#]+(?:[/?#][^\s\\]*)?$/.test(href)) throw Error(`the link "${href}" has to start with https:// and name no user`);
-    if (leadsTo(url, origin + site)) throw Error(`the link "${href}" leads to this site. Link to the Markdown file`);
+    if (leadsTo(url, origin + site)) return { address: inAnotherSection(href, guide) };
     return { address: href };
   }
   const [, path, fragment] = /^([^?#]*)(?:#(.+))?$/.exec(href) ?? [];

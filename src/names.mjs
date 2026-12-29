@@ -10,8 +10,9 @@ import { findItem, hasItems, namesIn } from './declarations.mjs';
 
 /** What one page can ask of the build: bytes of its own, characters of all the files that it includes,
  * elements at the end, and mistakes that are shown. The links of all chapters can name so many `items`, in
- * files of `source` bytes each and `sources` together. That is over ten times what they need today. */
-export const limits = { page: 50_000, includes: 100_000, finished: 500_000, mistakes: 100, source: 1_000_000, sources: 20_000_000, items: 2000 };
+ * files of `source` bytes each and `sources` together. That is over ten times what they need today. The largest
+ * `chapter` has 218,198 bytes. */
+export const limits = { page: 50_000, chapter: 1_000_000, includes: 100_000, finished: 500_000, mistakes: 100, source: 1_000_000, sources: 20_000_000, items: 2000 };
 
 // Any other name for the language would draw the code without colours.
 /** @type {Record<string, string>} */

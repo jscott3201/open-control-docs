@@ -59,10 +59,20 @@ jobs:
       - uses: dtolnay/rust-toolchain@9ca9f0b320e19763058bc9531663c225d20db487 # 1.97.1
       - run: npm run commands
 
+  # What a pull request of a project runs, with the texts at the pin. So a change here that breaks it for
+  # every project fails before one of them calls it.
+  section:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/section.yml
+    with:
+      section: engine
+      pinned: true
+
   ci-ok:
     name: CI OK
     if: always()
-    needs: [site, commands]
+    needs: [site, commands, section]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

@@ -164,7 +164,7 @@ const project = { ...projectOf(source), reference };
 const other = projectOf(others);
 const list = readList(project);
 /** @type {import('../src/pages.mjs').Guide} */
-const guide = { origin: 'https://docs.example', site: '/open-control-docs/', section: 'sample/', project, projects: new Map([['sample', project], ['other', other]]), list };
+const guide = { origin: 'https://docs.example', site: '/open-control-docs/', section: 'sample/', project, projects: new Map([['sample', project], ['other', other]]), others: new Map([['other/', new Set(['rules/'])]]), list };
 
 // A site of its own, with everything that touches a page as in the real one.
 write(join(siteRoot, 'src/content.config.mjs'), `
@@ -177,7 +177,7 @@ import { readList } from '../../../src/list.mjs';
 import { projectOf } from '../../../src/sources.mjs';
 const [plain, other] = ${JSON.stringify([source, others])}.map(projectOf);
 const project = { ...plain, reference: '${reference}' };
-const guide = { origin: 'https://docs.example', site: '/open-control-docs/', section: 'sample/', project, projects: new Map([['sample', project], ['other', other]]), list: readList(project) };
+const guide = { origin: 'https://docs.example', site: '/open-control-docs/', section: 'sample/', project, projects: new Map([['sample', project], ['other', other]]), others: new Map([['other/', new Set(['rules/'])]]), list: readList(project) };
 export const collections = { docs: defineCollection({ loader: projectPages(docsLoader(), guide), schema: docsSchema({ extend: z.object({ layout: z.enum(['start']).optional() }) }) }) };
 `);
 write(join(siteRoot, 'src/content/docs/index.md'), '---\ntitle: Home\n---\n:::note\nHome\n:::\n');
@@ -331,6 +331,8 @@ try {
     ['another site only in the plain form', '[x](https://example.org/a%20b) [y](https://example.org/@user/x?y=a@b#@c)', ['[x](https://@example.org)', '[x](https://example.com%40example.org/)', '[x](//example.org)', '[x](https:example.org)', '[x](https://user@example.org)', '[x](https://user:pass@example.org/)', '<a href="\\\\example.org">x</a>', '<a href="https:\\\\example.org">x</a>', '[x](https://)'], /has to start with https|has no valid address|leads to no file/],
     ['a page of this site only by its file', '[x](second.md) [y](../README.md) [z](./second.md#a-place)', ['[x](https://docs.example/open-control-docs/sample/)', '[x](https://DOCS.example/open-control-docs)', '[x](https://docs.example/%6fpen-control-docs/)', '[x](https://docs.example//open-control-docs/)',
       '[x](https://docs.example./open-control-docs/)', '[x](https://%64ocs.example/open-control-docs/)', '[x](https://docs.example:443/open-control-docs/)', '[x](https://docs.example/a/../open-control-docs/)'], /leads to this site/],
+    ['a page of another section by its address in the pinned version', '[x](https://docs.example/open-control-docs/other/rules/) [y](https://docs.example/open-control-docs/other/rules/#a)', ['[x](https://docs.example/open-control-docs/other/new/)', '[x](https://docs.example/open-control-docs/other/rules)', '[x](https://docs.example/open-control-docs/other/)', '[x](https://docs.example/open-control-docs/other/rules/?a)', '[x](https://docs.example/open-control-docs/other/rules/#a#b)', '[x](https://docs.example/open-control-docs/other/%72ules/)', '[x](https://docs.example/open-control-docs/other/x/../rules/)'], /leads to no page of the section other\/ in its pinned version$/],
+    ['no page of a section that is not there', '[x](https://docs.example/other/)', ['[x](https://docs.example/open-control-docs/another/rules/)', '[x](https://docs.example/open-control-docs/others/)', '[x](https://docs.example/open-control-docs/index.html)'], /leads to this site, but to none of its other sections \(other\/\)$/],
     ['no dead link', '[x](%73econd.md)', ['[x](missing.md)', '[x](second)', '[x](/docs/guide/second.md)', '[x](/second.md)', '[x](../../../outside.txt)', '[x](../draft.md)', '[x](%zz.md)', '[x]()', '[x](../../src)', '[x](second.md#nope)', '[x](#nope)'], /leads to|names no file|no valid address/],
     ['a question mark only in a link that leaves the site', '[x](https://example.org/a?b) [y](second.md)', ['[x](second.md?x)', '[x](?x)', '[x](missing.md?x#a)'], /has a question mark, which only a link that leaves the site can have$/],
     ['a place in the Rust reference only by its name', '[x]({{api: oce_api/index.html#x}})', ['[x](/open-control-docs/sample/api/oce_api/index.html)', '[x](../../api/oce_api/index.html)', '[x]({{api: oce_api/index.html}}#x)'], /leads to no file|the heading of the link ".*#x" has to stand in the braces/],

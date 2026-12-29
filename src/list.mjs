@@ -145,6 +145,10 @@ export function readList(project) {
   return { pages, groups, chapters, archive, files, unpublished, addresses };
 }
 
+/** The addresses of a section that other sections can link to, below its start. They are those of its pinned
+ * version, and reading them needs no build of it. @param {Project} project */
+export const addressesOf = project => new Set([...readList(project).addresses.values()].map(address => address.slice(1)));
+
 /** Every page, in the order of the list. @param {List} list */
 export const pagesOf = ({ pages, groups }) => [...pages, ...groups.flatMap(group => group.pages)];
 

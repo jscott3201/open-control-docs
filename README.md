@@ -16,22 +16,36 @@ The texts stay in the project that they describe. This repository holds the site
 
 ## Build and check the site
 
-You need Git, Node 26 and [rustup](https://rustup.rs/), which fetches the Rust version that the engine asks for. `npm run verify` also needs Python 3, because two of its checks run scripts of the engine. `npm run build` runs none.
+You need Git, Node 26 and [rustup](https://rustup.rs/), which fetches the Rust version that the engine asks for. `npm run verify` and [the test of a pull request](#test-the-texts-of-a-pull-request) also need Python 3, because they run scripts of the engine. `npm run build` runs none.
 
 ```sh
 npm ci
-npx playwright install chromium
+PLAYWRIGHT_SKIP_BROWSER_GC=1 npx playwright install chromium
 npm run verify
 npm run preview
 ```
 
+The variable is there because all projects on a machine share one folder of browsers, and Playwright would delete there what it finds unused, also a browser that another project needs.
+
 Then open <http://localhost:4321/open-control-docs/>.
 
-`npm run verify` fetches the engine at its pin into `sources/engine`, checks types and style, builds the site into `dist/` and tests the result: links, headings, texts, colours, fonts, keyboard, search, print, and reading without scripts, on the start page too. It takes about two minutes.
+`npm run verify` fetches the engine at its pin into `sources/engine`, checks types and style, builds the site into `dist/` and tests the result: links, headings, texts, colours, fonts, keyboard, search, print, and reading without scripts, on the start page too. It also plants mistakes in the engine's texts, which have to be refused. It takes four to five minutes.
 
 `npm run commands` follows the engine's guide: it clones the release, runs the commands of the pages and builds a small project against it. It takes about half a minute and needs a network.
 
 A build takes nothing but the commits in `pins.json` and this repository's own. It stops if one of these checkouts has a changed or a new file, so commit your work before you build. Only the `.gitignore` at the root can excuse a file; a list of your own cannot. `dist/build.json` names the commits, the tools and a checksum of the pages and of the Rust reference. `npm run preview` refuses files that no longer match it.
+
+### Test the texts of a pull request
+
+This builds and tests the section of a project from the commit that its checkout is at, as its pull request does. It runs code of that commit with your rights, so do it only with a commit that you trust. For a stranger's pull request, use a container or a machine that you can throw away.
+
+```sh
+node section.mjs engine ../open-control-engine
+```
+
+It reads from the project's workflow which commit of this repository to use, and fetches that. While the project calls none, or to try a change of the site, put `--here` behind it: then it takes the files of this clone. It needs what the build above needs, `npm ci` in this clone included, and Python 3. It installs the packages of the copy itself, and takes about a minute and a half. [How the site is built](docs/how-the-site-is-built.md#call-it-from-a-project) has the lines that a project writes into its workflow.
+
+### More checks
 
 `CHECK_EXTERNAL=1` also requests every link that leaves the site, and `DOCS_SCREENSHOTS=<folder>` saves pictures of the pages. Both belong in front of `npm test`.
 
@@ -75,6 +89,7 @@ git ls-remote https://github.com/jscott3201/open-control-engine 'refs/tags/v0.14
 | File | What it does |
 | -- | -- |
 | `fetch-sources.mjs`, `src/sources.mjs` | Fetch the pinned commit and check it. Only `src/sources.mjs` knows where it is. |
+| `section.mjs`, `.github/workflows/section.yml` | Build and test one section from a commit of a pull request: the command, and the workflow that a project calls, which runs it |
 | `differences.mjs` | `npm run differences`: the corrected texts of a release, and what `development` does not have of them |
 | `src/processes.mjs` | Every call of Git, and the variables that the engine's Python and Cargo get. If a build on your machine needs one more, add its name there. |
 | `src/guide.mjs`, `src/identity.mjs` | Addresses, left column and version of the engine's section |
@@ -89,7 +104,7 @@ git ls-remote https://github.com/jscott3201/open-control-engine 'refs/tags/v0.14
 | `assemble.mjs` | Gives each chapter its address, and copies the files that go with it |
 | `rustdoc.mjs` | The Rust reference and `build.json` |
 | `src/theme/` | Colours, type and fonts |
-| `tests/` | The checks of the built site |
+| `tests/` | The checks of the built site. `tests/alone.mjs` has those for one section of a pull request, and `npm test` those at the pin. `tests/references.mjs` and `tests/sweep.mjs` belong to both. |
 
 Below `/open-control-docs/engine/`, a page keeps the path that it had in the engine's old book. Pages that forward an old address rely on that.
 

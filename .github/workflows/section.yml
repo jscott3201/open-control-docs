@@ -1,0 +1,80 @@
+# Builds and tests the section of one project from the texts of a pull request there. The project calls it
+# at a full commit of this repository, and docs/how-the-site-is-built.md has the lines for that.
+#
+# It runs code of that pull request, so it can only read, it takes no secret, and nothing here can publish.
+# tests/workflows.mjs has the whole file once more, as it was reviewed. A change here changes it there too, and
+# says why. What the last step does is in section.mjs, which does the same on your machine.
+name: section
+
+on:
+  workflow_call:
+    inputs:
+      section:
+        description: The name of the section, such as engine
+        type: string
+        required: true
+      pinned:
+        description: Take the texts at the pin instead of those of the caller. Only for the check of this repository itself
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  section:
+    name: build and test the section
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    # What a project's code writes into a cache could come back in a run of its main branch.
+    cache-mode: none
+    steps:
+      # pull_request_target and workflow_run would give the code of a pull request the rights of the branch.
+      # With `pinned`, a project would get a green check that never read its texts.
+      - name: Refuse a call that lends rights to a pull request or does not test it
+        env:
+          EVENT: ${{ github.event_name }}
+          PINNED: ${{ inputs.pinned }}
+          CALLER: ${{ github.repository }}
+          SITE: ${{ job.workflow_repository }}
+        run: |
+          case "$EVENT" in
+            pull_request | push | schedule | workflow_dispatch) ;;
+            *) echo "The section is not built for the event $EVENT. Call this workflow on pull_request"; exit 1 ;;
+          esac
+          if test "$PINNED" != false && test "$CALLER" != "$SITE"; then
+            echo "The input pinned is only for $SITE. Without it, the texts of $CALLER are tested"; exit 1
+          fi
+      - name: Check out the project
+        if: ${{ !inputs.pinned }}
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          path: project
+          persist-credentials: false
+      # `github` describes the caller. `job` names the repository and the commit that this file comes from.
+      - name: Check out the site at the commit of this file
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: site
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26.14.0'
+          package-manager-cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13.18'
+      # If the project names another toolchain, rustup fetches it.
+      - uses: dtolnay/rust-toolchain@9ca9f0b320e19763058bc9531663c225d20db487 # 1.97.1
+      - name: Fetch the texts at the pin
+        if: ${{ inputs.pinned }}
+        working-directory: site
+        run: node fetch-sources.mjs
+      - name: Build and test the section
+        working-directory: site
+        env:
+          SECTION: ${{ inputs.section }}
+          FOLDER: ${{ inputs.pinned && format('sources/{0}', inputs.section) || '../project' }}
+        run: node section.mjs "$SECTION" "$FOLDER" --here
