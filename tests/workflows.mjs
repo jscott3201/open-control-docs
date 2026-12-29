@@ -89,8 +89,9 @@ fi
 const reviewedChecks = {
   env: { ASTRO_TELEMETRY_DISABLED: '1', CARGO_INCREMENTAL: '0', CARGO_TERM_COLOR: 'never' },
   defaults: undefined,
-  // Of its steps, only the one with the tests. A `continue-on-error` of the job would make its failure a success.
+  // Of the steps of these two jobs, only the one with the tests or the commands.
   site: { name: 'build and check the site', 'runs-on': 'ubuntu-24.04', 'timeout-minutes': 20, steps: [{ run: 'npm run verify' }] },
+  commands: { name: 'follow the commands of the guide', 'runs-on': 'ubuntu-24.04', 'timeout-minutes': 20, steps: [{ run: 'npm run commands' }] },
   section: { permissions: { contents: 'read' }, uses: own, with: { section: 'engine', pinned: true } },
   'ci-ok': {
     name: 'CI OK', if: 'always()', needs: ['site', 'commands', 'section'], 'runs-on': 'ubuntu-24.04', 'timeout-minutes': 5,
@@ -106,8 +107,17 @@ done
     }],
   },
 };
-/** What `npm run verify` runs. Without `&&` between two of them, a failure would be lost. */
-const reviewedVerify = 'npm run sources && npm run check && npm run lint && CHECK_LITERALS=1 npm run build && npm test';
+/** `npm run verify` in package.json, and the scripts that it names. */
+const reviewedScripts = {
+  preverify: undefined,
+  verify: 'npm run sources && npm run check && npm run lint && CHECK_LITERALS=1 npm run build && npm test',
+  postverify: undefined,
+  sources: 'node fetch-sources.mjs',
+  check: 'astro check && tsc --noEmit',
+  lint: 'eslint .',
+  build: 'npm run sources && astro build',
+  test: 'node tests/overrides.mjs && node tests/workflows.mjs && node tests/sources.mjs && node tests/pages.mjs && node tests/chapters.mjs && node tests/sections.mjs && node tests/inventory.mjs && node tests/artifact.mjs && node tests/pull-request.mjs && node tests/compatibility.mjs && npm run parity && node tests/offline.mjs && node tests/production.mjs',
+};
 
 /** @param {unknown} value @returns {value is Record<string, unknown>} */
 const isRecord = value => typeof value === 'object' && value !== null;
@@ -139,12 +149,24 @@ const mistakesInSection = text => [...differences(readYaml(text, 'section.yml'),
 
 /** What differs from the reviewed parts of ci.yml. @param {string} text @returns {string[]} */
 function mistakesInChecks(text) {
-  const { env, defaults, jobs } = /** @type {Record<string, any>} */ (readYaml(text, 'ci.yml'));
-  const { site, section, 'ci-ok': all } = jobs;
-  const tests = site.steps.filter((/** @type {{ run?: string }} */ { run }) => run?.includes('verify'));
-  const found = differences({ env, defaults, site: { ...site, steps: tests }, section, 'ci-ok': all }, reviewedChecks);
-  for (const name of Object.keys(jobs)) if (name !== 'ci-ok' && !all?.needs?.includes(name)) found.push(`CI OK does not need the job ${name}`);
+  const workflow = /** @type {Record<string, any>} */ (readYaml(text, 'ci.yml') ?? {});
+  const { env, defaults, jobs } = workflow;
+  const { site, commands, section, 'ci-ok': all } = isRecord(jobs) ? /** @type {Record<string, any>} */ (jobs) : {};
+  /** A job with only those of its steps that run this. @param {any} job @param {string} command */
+  const held = (job, command) => Array.isArray(job?.steps) ? { ...job, steps: job.steps.filter((/** @type {any} */ step) => String(step?.run).includes(command)) } : job;
+  const found = differences({ env, defaults, site: held(site, 'verify'), commands: held(commands, 'commands'), section, 'ci-ok': all }, reviewedChecks);
+  for (const name of Object.keys(jobs ?? {})) if (name !== 'ci-ok' && ![all?.needs].flat().includes(name)) found.push(`CI OK does not need the job ${name}`);
+  for (const { at, value } of valuesOf(workflow)) {
+    if (at.at(-1) === 'continue-on-error') found.push(`${at.join('.')}: a failure has to count`);
+    if (at.at(-1) === 'run' && typeof value !== 'string') found.push(`${at.join('.')}: ${JSON.stringify(value)} is no command`);
+  }
   return found;
+}
+
+/** What differs from the reviewed scripts. @param {string} text package.json @returns {string[]} */
+function mistakesInScripts(text) {
+  const { scripts } = JSON.parse(text);
+  return differences(Object.fromEntries(Object.keys(reviewedScripts).map(name => [name, ownValue(scripts, name)])), reviewedScripts, 'scripts');
 }
 
 /** Every value of a workflow with the way to it. @param {unknown} value @param {string[]} [at] @returns {{ at: string[], value: unknown }[]} */
@@ -335,7 +357,8 @@ accept(ci, mistakes, [
 ]);
 
 assert.deepEqual(mistakesInChecks(ci), []);
-const [trial, verify] = [ci.slice(ci.indexOf('  section:\n'), ci.indexOf('  ci-ok:\n')), '      - run: npm run verify\n'];
+const trial = ci.slice(ci.indexOf('  section:\n'), ci.indexOf('  ci-ok:\n'));
+const [verify, commands] = ['      - run: npm run verify\n', '      - run: npm run commands\n'];
 refuse(ci, mistakesInChecks, [
   ['ci: CI OK without the trial', '[site, commands, section]', '[site, commands]', /^ci-ok\.needs\.2: missing$/],
   ['ci: no trial', trial, '', /^section: missing$/],
@@ -348,11 +371,27 @@ refuse(ci, mistakesInChecks, [
   ['ci: tests whose failure is dropped', verify, '      - run: npm run verify || true\n', /^site\.steps\.0\.run: "npm run verify \|\| true"$/],
   ['ci: no tests', verify, '', /^site\.steps\.0: missing$/],
   ['ci: tests that never run', verify, `${verify}        if: false\n`, /^site\.steps\.0\.if: false$/],
-  ['ci: a site whose failure does not count', '    name: build and check the site\n', '    name: build and check the site\n    continue-on-error: true\n', /^site\.continue-on-error: true$/],
+  ['ci: a site whose failure does not count', '    name: build and check the site\n', '    name: build and check the site\n    continue-on-error: true\n', /^jobs\.site\.continue-on-error: a failure has to count$/],
+  ['ci: commands whose job does not count', '    name: follow the commands of the guide\n', '    name: follow the commands of the guide\n    continue-on-error: true\n', /^jobs\.commands\.continue-on-error: a failure has to count$/],
+  ['ci: commands whose step does not count', commands, `${commands}        continue-on-error: \${{ true }}\n`, /^jobs\.commands\.steps\.3\.continue-on-error: a failure has to count$/],
+  ['ci: commands whose failure is dropped', commands, '      - run: npm run commands || true\n', /^commands\.steps\.0\.run: "npm run commands \|\| true"$/],
+  ['ci: no commands', commands, '', /^commands\.steps\.0: missing$/],
+  ['ci: the tests in the text of a name', verify, `      - name: "ready\\"\n${verify}        # "\n`, /the text "ready\\" has no closing quotation mark/],
+  ['ci: another name of the job with the tests', '  site:\n', '  website:\n', /^site: missing$/],
+  ['ci: a number as a command', 'run: npm ci --no-fund --no-audit', 'run: 5', /^jobs\.site\.steps\.4\.run: 5 is no command$/],
   ['ci: another shell', 'jobs:\n', 'defaults: { run: { shell: "true {0}" } }\njobs:\n', /^defaults/],
   ['ci: a job that CI OK does not need', 'jobs:\n', 'jobs:\n  other:\n    runs-on: ubuntu-24.04\n    steps: []\n', /^CI OK does not need the job other$/],
 ]);
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).scripts.verify, reviewedVerify, 'npm run verify is not the reviewed one');
+
+const scripts = readFileSync('package.json', 'utf8');
+assert.deepEqual(mistakesInScripts(scripts), []);
+refuse(scripts, mistakesInScripts, [
+  ['package.json: a failure that is lost', '&& npm run lint &&', '; npm run lint ;', /^scripts\.verify: /],
+  ...['sources', 'check', 'lint', 'build', 'test'].map(name => /** @type {Copy} */ ([
+    `package.json: ${name} does nothing`, `${JSON.stringify(name)}: ${JSON.stringify(ownValue(reviewedScripts, name))}`, `"${name}": "true"`, new RegExp(`^scripts\\.${name}: "true"$`),
+  ])),
+  ...['preverify', 'postverify'].map(name => /** @type {Copy} */ ([`package.json: ${name}`, '"scripts": {', `"scripts": { "${name}": "true",`, new RegExp(`^scripts\\.${name}: "true"$`)])),
+]);
 
 // The first step, as the shell of a runner runs it.
 const [site, other] = ['owner/site', 'owner/project'];

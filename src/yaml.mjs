@@ -36,6 +36,10 @@ function requireSameScalar({ type, range }, text) {
   const written = text.slice(...range ?? [0, 0]);
   // In braces, `?if: false` is the key `if` there, and `?if` here. `? :if` is an empty key there.
   if (type === 'PLAIN' && /^[?:]/.test(written)) throw Error(`"${written}" cannot start with ? or : without quotation marks`);
+  // The parser here ends a text at a line that is indented less, and takes an escaped mark before it for the closing
+  // one, without an error. GitHub's reads on to the next mark, so all that stands between would be text there.
+  const closed = type === 'QUOTE_DOUBLE' ? /^"(?:[^"\\]|\\[^])*"$/ : type === 'QUOTE_SINGLE' ? /^'(?:[^']|'')*'$/ : /^/;
+  if (!closed.test(written)) throw Error(`the text ${written} has no closing quotation mark before a line that is indented less. Close it on its own line`);
   // The two differ on the empty lines behind such an end of a line, and on the line feed that a block ends with.
   if (type === 'QUOTE_DOUBLE' && /\\\r?\n/.test(written)) throw Error('a line in quotation marks cannot end with \\');
   if (type?.startsWith('BLOCK') && !text.endsWith('\n')) throw Error('a file with a block of text needs a line feed at its end');

@@ -77,6 +77,7 @@ function checkCalledCommit() {
       .map(line => ({ 'gate.yml': job(line, call) })),
     { 'gate.yml': `${job('needs: first', 'if: always()', call)}`.replace('  first:\n', '  first:\n    if: false\n') },
     { 'gate.yml': job(call, 'with: { section: engine, pinned: false }') }, { 'gate.yml': job(call, 'with: { SECTION: engine, Pinned: false }') },
+    { 'gate.yml': job('name: "the \\"docs\\""', call) }, { 'gate.yml': job("name: 'the ''docs'''", call) },
     // As large as one file and all together can be. With many keys, a comparison of each with every other one would
     // take many times as long as the rest of this test, so nobody would miss it. No time is measured here.
     { 'gate.yml': good, 'keys.yml': many(200_000), 'more.yml': many(200_000), 'rest.yml': many(500_000 - 400_000 - good.length) },
@@ -135,6 +136,9 @@ function checkCalledCommit() {
     [{ 'gate.yml': `${good}  last:\n    name: |\n      x` }, /needs a line feed at its end/],
     [{ 'gate.yml': job(call, 'name: "x\\', '', '  y"') }, /a line in quotation marks cannot end with/],
     [{ 'gate.yml': `- ${call}\n` }, /a workflow is a map/],
+    // For GitHub, the text goes on to the mark in the comment, and the call is part of it.
+    ...[['"the gate\\"', '"'], ["'the gate''", "'"]].map(([name, end]) => /** @type {[Record<string, string>, RegExp]} */ ([
+      { 'gate.yml': good.replace('  docs:\n', `    name: ${name}\n  docs:\n`) + `  # ${end}\n` }, /gate\.yml: it is no plain YAML: the text .* has no closing quotation mark/])),
   ];
   for (const [files, message] of refused) assert.throws(() => read(files), { message }, JSON.stringify(files).slice(0, 300));
   // A link in place of a workflow is not followed.
