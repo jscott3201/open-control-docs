@@ -7,7 +7,7 @@ import { base, book, site } from '../src/guide.mjs';
 import { address } from './links.mjs';
 import { otherEngine } from './fixture.mjs';
 import { checkFirst, narrowing, searchControls } from './search.mjs';
-import { checkLinks, missingPaths, printIdentity, sweep } from './sweep.mjs';
+import { checkLinks, destinationsAlone, missingPaths, printIdentity, reviewedDestinations, sweep } from './sweep.mjs';
 import { themeChecks } from './theme.mjs';
 
 const chapters = [`${book}architecture.html`, `${book}design/replay.html`, `${base}quickstart.html`, `${base}toc.html`, `${base}print.html`];
@@ -17,7 +17,7 @@ const warning = await otherEngine();
 const server = await preview({ server: { host: '127.0.0.1', port: 46371 } });
 const local = `http://127.0.0.1:${server.port}`;
 /** @type {import('./sweep.mjs').Look} */
-const look = { local, chapters, screenshots, external: new Set(), problems: [] };
+const look = { local, chapters, destinations: reviewedDestinations(), screenshots, external: new Set(), problems: [] };
 const { external, problems } = look;
 
 /** @param {import('playwright').Page} page */
@@ -39,6 +39,19 @@ async function checkFragmentControls(page) {
   await page.locator('#fragment-control').evaluate((link, href) => link.setAttribute('href', href), missing);
   await assert.rejects(checkLinks(page, look), { message: `Missing fragment: ${missing}` });
   console.log('Cross-page fragments: destination-only accepted, source-only rejected');
+  // These are files of the site, and still nothing that a page links to.
+  const [wrong, right] = [['api/oce_model/index.html', 'start/install/index.html', 'index.html/', 'build.json'], ['api/oce_api/index.html', 'start/install/', 'docs/index.html', '']];
+  for (const destinations of [look.destinations, destinationsAlone()]) {
+    for (const [paths, accepted] of /** @type {const} */ ([[wrong, false], [right, true]])) {
+      for (const path of paths) {
+        const href = local + base + path;
+        await page.locator('#fragment-control').evaluate((link, address) => link.setAttribute('href', address), href);
+        const checked = checkLinks(page, { ...look, destinations });
+        await (accepted ? checked : assert.rejects(checked, { message: `Unknown route from engine/start/install/: ${href}` }));
+      }
+    }
+  }
+  console.log(`${look.destinations.size} addresses that a link can have: ${wrong.length} others refused, though the site has the files`);
 }
 
 /** @param {import('playwright').Browser} browser */

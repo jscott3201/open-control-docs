@@ -51,32 +51,58 @@ function checkCalledCommit() {
     commit(root, `workflows ${++count}`);
     return calledCommit(root);
   };
-  /** @param {string} line */
-  const job = line => `on: pull_request\njobs:\n  docs:\n    ${line}\n    with:\n      section: engine\n`;
-  const good = job(`uses: ${called}@${a}`);
+  /** A workflow whose job has these lines. @param {...string} lines */
+  const job = (...lines) => `on: pull_request\njobs:\n  first:\n    runs-on: ubuntu-24.04\n    steps: [{ run: 'true' }]\n  docs:\n${lines.map(line => `    ${line}\n`).join('')}`;
+  const call = `uses: ${called}@${a}`;
+  const good = job(call, 'with: { section: engine }');
+  const escaped = called.replace('section', '\\x73ection');
   /** @type {Record<string, string>[]} */
   const accepted = [
     { 'gate.yml': good }, { 'gate.yaml': good }, { 'gate.yml': good.replaceAll('\n', '\r\n') },
-    { 'gate.yml': job(`uses: ${called}@${a} # v1`) },
-    { 'gate.yml': good, 'other.yml': good, 'none.yml': 'on: push\n', 'notes.md': `uses: ${called}@${b}\n` },
+    { 'gate.yml': job(`${call} # v1`) }, { 'gate.yml': job(`uses: "${called}@${a}"`) }, { 'gate.yml': job('uses: >-', `  ${called}@${a}`) },
+    { 'gate.yml': good, 'other.yml': good, 'none.yml': 'on: push\n', 'empty.yml': '', 'notes.md': `uses: ${called}@${b}\n` },
+    // Only a job calls a workflow. These are a comment, the text of a command, and a name.
     { 'gate.yml': `# uses: ${called}@main\n${good}` },
+    { 'gate.yml': good, 'other.yml': job('runs-on: ubuntu-24.04', 'steps:', '  - run: |', `      uses: ${called}@${b}`) },
+    { 'gate.yml': good, 'other.yml': job('runs-on: ubuntu-24.04', `name: ${called}@main`) },
+    ...["if: needs.first.result == 'success'", 'if: true', 'if: ${{ !cancelled() }}', "if: ${{ github.event_name != 'push' }}", 'needs: first', 'needs: [first]']
+      .map(line => ({ 'gate.yml': job(line, call) })),
+    { 'gate.yml': `${job('needs: first', 'if: always()', call)}`.replace('  first:\n', '  first:\n    if: false\n') },
+    { 'gate.yml': job(call, 'with: { section: engine, pinned: false }') },
   ];
   for (const files of accepted) assert.equal(read(files), a, JSON.stringify(files));
 
+  const notOne = /^\.github\/workflows\/gate\.yml: the job docs has to call \S+@ with a full commit of 40 characters, not "[^\p{Control}]*"$/u;
+  const fixed = /^\.github\/workflows\/gate\.yml: the job docs has a condition that is the same for every run/;
+  const twice = new RegExp(`at more than one commit: ${a} \\(\\S+gate\\.yml: the job docs\\), ${b} \\(\\S+other\\.yml: the job docs\\)$`);
   /** @type {[Record<string, string>, RegExp][]} */
   const refused = [
-    [{}, /^No workflow in \.github\/workflows\/ calls jscott3201\/open-control-docs/],
-    [{ 'notes.md': good }, /^No workflow/],
-    [{ 'gate.yml': good, 'other.yml': job(`uses: ${called}@${b}`) }, new RegExp(`at more than one commit: ${a} \\(\\S+gate\\.yml:4\\), ${b} \\(\\S+other\\.yml:4\\)$`)],
+    [{}, /^No job of a workflow in \.github\/workflows\/ calls jscott3201\/open-control-docs/],
+    [{ 'notes.md': good }, /^No job/],
+    [{ 'gate.yml': job('runs-on: ubuntu-24.04', 'steps:', '  - run: |', `      ${call}`) }, /^No job/],
+    [{ 'gate.yml': job('runs-on: ubuntu-24.04', 'steps:', `  - ${call}`) }, /^No job/],
+    [{ 'gate.yml': `on: pull_request\n# ${call}\n` }, /^No job/],
+    [{ 'gate.yml': good, 'other.yml': job(`uses: ${called}@${b}`) }, twice],
+    [{ 'gate.yml': good, 'other.yml': job(`uses: "${escaped}@${b}"`) }, twice],
+    [{ 'gate.yml': good, 'other.yml': job(`"\\x75ses": ${called}@${b}`) }, twice],
+    [{ 'gate.yml': `${good}  again:\n    uses: ${called}@${b}\n` }, /at more than one commit: .*the job docs\), .*the job again\)$/],
     [{ 'big.yml': `# ${'x'.repeat(1_000_000)}\n${good}` }, /big\.yml has \d+ bytes\. At most 1000000/],
     [Object.fromEntries(Array.from({ length: 101 }, (_, i) => [`w${i}.yml`, 'on: push\n'])), /has 101 workflow files\. At most 100/],
+    [{ 'gate.yml': good, 'other.yml': 'jobs: [' }, /^\.github\/workflows\/other\.yml: it is no plain YAML: /],
+    [{ 'gate.yml': good.replace('on:', 'jobs: {}\non:') }, /^\.github\/workflows\/gate\.yml: it is no plain YAML: /],
+    [{ 'gate.yml': `${good}a: &a [x, x, x, x, x, x, x, x, x, x]\n${['b', 'c', 'd', 'e'].map((name, i) => `${name}: &${name} [${Array(10).fill(`*${'abcd'[i]}`).join(', ')}]\n`).join('')}` }, /^\.github\/workflows\/gate\.yml: .*alias/],
+    [{ 'gate.yml': '['.repeat(900_000) }, /^\.github\/workflows\/gate\.yml: /],
     ...[
-      `uses: ${called}@main`, `uses: ${called}@v1`, `uses: ${called}`, `uses: ${called}@${a.slice(1)}`, `uses: ${called}@${a}a`,
-      `uses: ${called}@${a.toUpperCase()}`, `uses: "${called}@${a}"`, `uses: ${called}@${a}/../x`, `uses: ${called}@--upload-pack=x`,
-      `uses: ${called}@$(touch x)`, `uses: ${called}@\${{ inputs.commit }}`, `uses: ${called}@${a}#x`, `uses: ${called}@${a} x`,
-      `uses: other/${called}@${a}`, `uses: ${called.toUpperCase().replace('.YML', '.yml')}@${a}`, `run: echo ${called}@${a}`,
-      `uses: ${called}@main # ${called}@${a}`, `uses: ${called}@\u001b[2J::error::x`,
-    ].map(line => /** @type {[Record<string, string>, RegExp]} */ ([{ 'gate.yml': job(line) }, /^\.github\/workflows\/gate\.yml:4: this has to be "uses: \S+@" with a full commit of 40 characters, not "[^\p{Control}]*"$/u])),
+      `${called}@main`, `${called}@v1`, called, `${called}@${a.slice(1)}`, `${called}@${a}a`, `${called}@${a.toUpperCase()}`, `${called}@${a}/../x`,
+      `${called}@--upload-pack=x`, `${called}@$(touch x)`, `${called}@\${{ inputs.commit }}`, `${called}@${a}#x`, `${called}@${a} x`, `${called}@${a}@${b}`,
+      `other/${called}@${a}`, `./${called}@${a}`, `${called.toUpperCase()}@${a}`, `${called}@\u009b2J::error::x`, `${called}@${a}\n`,
+    ].map(uses => /** @type {[Record<string, string>, RegExp]} */ ([{ 'gate.yml': job(`uses: ${JSON.stringify(uses)}`) }, notOne])),
+    ...['if: false', 'if: ${{ false }}', "if: 'false'", 'if:', "if: ''", 'if: 0', 'if: ${{ !true }}', "if: ${{ 'a' == 'b' }}", 'if: ${{ false && true }}', 'if: ${{ null }}']
+      .map(line => /** @type {[Record<string, string>, RegExp]} */ ([{ 'gate.yml': job(line, call) }, fixed])),
+    ...['needs: first', 'needs: [first]', "needs: first\n    if: github.event_name == 'pull_request'"]
+      .map(line => /** @type {[Record<string, string>, RegExp]} */ ([{ 'gate.yml': job(line, call).replace('  first:\n', '  first:\n    if: false\n') }, fixed])),
+    ...['true', "'true'", "'false'", "'${{ true }}'", 'null']
+      .map(value => /** @type {[Record<string, string>, RegExp]} */ ([{ 'gate.yml': job(call, `with: { section: engine, pinned: ${value} }`) }, /the job docs sets the input pinned/])),
   ];
   for (const [files, message] of refused) assert.throws(() => read(files), { message }, JSON.stringify(files).slice(0, 300));
   // A link in place of a workflow is not followed.

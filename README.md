@@ -16,14 +16,16 @@ The texts stay in the project that they describe. This repository holds the site
 
 ## Build and check the site
 
-You need Git, Node 26 and [rustup](https://rustup.rs/), which fetches the Rust version that the engine asks for. `npm run verify` also needs Python 3, because two of its checks run scripts of the engine. `npm run build` runs none.
+You need Git, Node 26 and [rustup](https://rustup.rs/), which fetches the Rust version that the engine asks for. `npm run verify` and [the test of a pull request](#test-the-texts-of-a-pull-request) also need Python 3, because they run scripts of the engine. `npm run build` runs none.
 
 ```sh
 npm ci
-npx playwright install chromium
+PLAYWRIGHT_SKIP_BROWSER_GC=1 npx playwright install chromium
 npm run verify
 npm run preview
 ```
+
+The variable is there because all projects on a machine share one folder of browsers, and Playwright would delete there what it finds unused, also a browser that another project needs.
 
 Then open <http://localhost:4321/open-control-docs/>.
 
@@ -35,13 +37,13 @@ A build takes nothing but the commits in `pins.json` and this repository's own. 
 
 ### Test the texts of a pull request
 
-This builds and tests the section of a project from the commit that its checkout is at, as its pull request does:
+This builds and tests the section of a project from the commit that its checkout is at, as its pull request does. It runs code of that commit with your rights, so do it only with a commit that you trust. For a stranger's pull request, use a container or a machine that you can throw away.
 
 ```sh
 node section.mjs engine ../open-control-engine
 ```
 
-It reads from the project's workflow which commit of this repository to use, and fetches that. While the project calls none, or to try a change of the site, put `--here` behind it: then it takes the files of this clone. It installs what it needs into the copy and takes about a minute and a half. [How the site is built](docs/how-the-site-is-built.md#call-it-from-a-project) has the lines that a project writes into its workflow.
+It reads from the project's workflow which commit of this repository to use, and fetches that. While the project calls none, or to try a change of the site, put `--here` behind it: then it takes the files of this clone. It needs what the build above needs, `npm ci` in this clone included, and Python 3. It installs the packages of the copy itself, and takes about a minute and a half. [How the site is built](docs/how-the-site-is-built.md#call-it-from-a-project) has the lines that a project writes into its workflow.
 
 ### More checks
 

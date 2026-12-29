@@ -10,7 +10,7 @@ import { chapters } from '../src/chapters.mjs';
 import { base, label, site } from '../src/guide.mjs';
 import { alone } from '../src/identity.mjs';
 import { checkReferences, readPages } from './references.mjs';
-import { printIdentity, sweep } from './sweep.mjs';
+import { destinationsAlone, printIdentity, sweep } from './sweep.mjs';
 
 assert(alone, 'This tests a section that is built alone. Run: node section.mjs');
 verifyBuild('dist');
@@ -28,7 +28,7 @@ try {
   const samples = [chapters.find(c => !c.historical), chapters.find(c => c.historical)].flatMap(chapter => chapter ? [chapter.path] : []);
   /** @type {import('./sweep.mjs').Look} */
   const look = { local: `http://127.0.0.1:${server.port}`, chapters: [...samples, 'quickstart.html', 'toc.html', 'print.html'].map(path => base + path),
-    screenshots: undefined, external: new Set(), problems: [] };
+    destinations: destinationsAlone(), screenshots: undefined, external: new Set(), problems: [] };
   try {
     await printIdentity(browser, look, [site, ...look.chapters]);
     await sweep(browser, look);

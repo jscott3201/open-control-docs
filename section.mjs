@@ -6,7 +6,8 @@
 //
 // The first form reads which commit the project's own workflow calls, and runs the second one there. So the
 // arguments stay as they are: this file starts older and newer versions of itself.
-// It uses only what comes with Node, because it installs the packages of this repository itself.
+// The second form uses only what comes with Node, because it installs the packages of this repository itself. The
+// first one reads YAML, so it needs them in this clone.
 //
 // Everything in the checkout can come from a pull request, the workflow file too. It is data here: a value
 // that has not the one form that it can have is refused, with a message that names it.
@@ -15,6 +16,7 @@ import { existsSync, mkdirSync } from 'node:fs';
 import { basename, join, relative, resolve } from 'node:path';
 import { ensure, stop } from './src/mistakes.mjs';
 import { git, gitOutside } from './src/processes.mjs';
+import { readYaml } from './src/yaml.mjs';
 
 const here = import.meta.dirname;
 /** The projects with a section on the site. */
@@ -36,6 +38,49 @@ export function requireCheckout(folder) {
   }
 }
 
+/** @param {unknown} value @returns {value is Record<string, unknown>} */
+const isRecord = value => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** Is a condition the same for every run, and not simply true? It is if it names no value and no function. What is
+ * false only because of the values that it names is not seen here. @param {unknown} condition */
+function neverChanges(condition) {
+  const text = String(condition ?? '').replace(/^\s*\$\{\{([^]*)\}\}\s*$/, '$1').trim();
+  const names = text.replace(/'(?:[^']|'')*'/g, '').match(/[a-z_][\w-]*/gi) ?? [];
+  return text !== 'true' && names.every(name => /^(?:true|false|null|nan|infinity|e\d*|x[\da-f]*)$/i.test(name));
+}
+
+/** The calls of section.yml in one workflow, each with its commit. Only a job can call a workflow, so the same words
+ * in a command or in a comment are none. @param {string} path @param {string} text @returns {{ at: string, commit: string }[]} */
+function callsIn(path, text) {
+  const workflow = readYaml(text, path);
+  const jobs = isRecord(workflow) && isRecord(workflow.jobs) ? workflow.jobs : {};
+  /** Is the condition of a job, or of one that it waits for, the same for every run? @param {string} name */
+  const fixed = name => {
+    const waiting = new Set([name]);
+    for (const next of waiting) {
+      const job = Object.hasOwn(jobs, next) ? jobs[next] : undefined;
+      if (!isRecord(job)) continue;
+      if (Object.hasOwn(job, 'if') && neverChanges(job.if)) return true;
+      // With one of these, a job also runs after one that was left out.
+      if (/\b(?:always|cancelled|failure)\s*\(/i.test(String(job.if))) continue;
+      for (const needed of [job.needs ?? []].flat()) if (typeof needed === 'string') waiting.add(needed);
+    }
+    return false;
+  };
+  return Object.entries(jobs).flatMap(([name, job]) => {
+    // GitHub reads the name of a repository in any case.
+    if (!isRecord(job) || typeof job.uses !== 'string' || !job.uses.toLowerCase().includes(called)) return [];
+    const at = `${path}: the job ${name}`;
+    const [address, commit = ''] = job.uses.split('@', 2);
+    ensure(address === called && /^[0-9a-f]{40}$/.test(commit) && job.uses === `${address}@${commit}`,
+      `${at} has to call ${called}@ with a full commit of 40 characters, not "${job.uses}"`);
+    ensure(!fixed(name), `${at} has a condition that is the same for every run, or needs a job with one, so nothing may ever test the texts`);
+    const pinned = isRecord(job.with) ? job.with.pinned : undefined;
+    ensure(pinned === undefined || pinned === false, `${at} sets the input pinned, so its check would not read the texts of the project. Take it out`);
+    return [{ at, commit }];
+  });
+}
+
 /** The commit of this repository that the workflow of a project calls. @param {string} folder */
 export function calledCommit(folder) {
   const files = git(folder, 'ls-tree', '-z', '-l', 'HEAD', '--', workflows).split('\0').filter(Boolean).flatMap(entry => {
@@ -45,21 +90,15 @@ export function calledCommit(folder) {
     return [{ object, size: Number(size), path }];
   });
   ensure(files.length <= limits.files, `${workflows} has ${files.length} workflow files. At most ${limits.files} are possible`);
-  /** Each commit with the first place that names it. @type {Map<string, string>} */
-  const commits = new Map();
-  for (const { object, size, path } of files) {
+  const calls = files.flatMap(({ object, size, path }) => {
     ensure(size <= limits.bytes, `${path} has ${size} bytes. At most ${limits.bytes} are possible`);
-    git(folder, 'cat-file', 'blob', object).split(/\r?\n/).forEach((line, i) => {
-      // GitHub reads the name of a repository in any case.
-      if (/^\s*#/.test(line) || !line.toLowerCase().includes(called)) return;
-      const [, name, commit] = line.match(/^\s*uses: +([^\s@]+)@([0-9a-f]{40})(?: +#.*)?$/) ?? [];
-      ensure(name === called, `${path}:${i + 1}: this has to be "uses: ${called}@" with a full commit of 40 characters, not "${line.trim()}"`);
-      if (!commits.has(commit)) commits.set(commit, `${path}:${i + 1}`);
-    });
-  }
-  ensure(commits.size, `No workflow in ${workflows} calls ${called}`);
-  ensure(commits.size === 1, `The workflows call ${called} at more than one commit: ${[...commits].slice(0, 5).map(([commit, at]) => `${commit} (${at})`).join(', ')}`);
-  return [...commits.keys()][0];
+    return callsIn(path, git(folder, 'cat-file', 'blob', object));
+  });
+  const [first] = calls;
+  ensure(first, `No job of a workflow in ${workflows} calls ${called}`);
+  const other = calls.find(({ commit }) => commit !== first.commit);
+  ensure(!other, `The workflows call ${called} at more than one commit: ${first.commit} (${first.at}), ${other?.commit} (${other?.at})`);
+  return first.commit;
 }
 
 /** Does Git say yes? @param {string} root @param {string[]} args */

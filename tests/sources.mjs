@@ -9,7 +9,7 @@ import { pathToFileURL } from 'node:url';
 import pins from '../pins.json' with { type: 'json' };
 import { differences, listing } from '../differences.mjs';
 import { fetchSource } from '../fetch-sources.mjs';
-import { git, gitOutside, toolEnvironment } from '../src/processes.mjs';
+import { git, gitOutside, mostOutput, toolEnvironment } from '../src/processes.mjs';
 import { checkPin, projectOf, readPins, requireCleanCheckout, requirePinned } from '../src/sources.mjs';
 
 const scratch = mkdtempSync(join(tmpdir(), 'site-sources-'));
@@ -329,6 +329,18 @@ try {
   write(join(pages, page, 'own/page.md'), 'planted');
   assert.throws(() => requireCleanCheckout(pages, accepted), /own\/\.gitignore\n\?\? .*own\/page\.md/);
   console.log('A page in a folder "sources", "dist" or "node_modules", or one that a list outside the repository ignores, stops the build');
+
+  // The list of a project's files can be long. What is too long is refused with the command, not with ENOBUFS.
+  const large = repository('large');
+  const blob = git(large, 'hash-object', '-w', 'text.md');
+  /** Plant files in the index. @param {number} count */
+  const plant = count => execFileSync('git', ['update-index', '--index-info'],
+    { cwd: large, env: toolEnvironment(), input: Array.from({ length: count }, (_, i) => `100644 ${blob}\tdocs/${'long-name-'.repeat(20)}${i}.md\n`).join('') });
+  plant(10_000);
+  assert(git(large, 'ls-files').length > 2_000_000, 'More than Node takes by itself');
+  plant(Math.ceil(mostOutput / 200));
+  assert.throws(() => git(large, 'ls-files', '--cached'), { message: new RegExp(`^git ls-files --cached: the answer has more than ${mostOutput} bytes, in \\S+large$`) });
+  console.log('A list of files over 2 MB is read, and one over the limit is refused with the command and the limit');
 
   const tools = { PATH: '/bin', HOME: '/home', CARGO_BUILD_JOBS: '4' };
   assert.deepEqual(toolEnvironment({ ...tools, GITHUB_TOKEN: 'x', CARGO_REGISTRY_TOKEN: 'x', PYTHONPATH: 'x', RUSTFLAGS: 'x',

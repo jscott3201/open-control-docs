@@ -99,7 +99,7 @@ const unnamed = text => [...text.matchAll(/^.*\buses: *(\S+@\S+)(.*)$/gm)]
   .filter(([, action, comment]) => comment !== ` # ${versions.get(action)}`).map(([, action]) => `a comment has to name the version of ${action}`);
 
 /** What differs from the reviewed workflow. @param {string} text @returns {string[]} */
-const mistakesInSection = text => [...differences(readYaml(text), reviewed), ...unnamed(text)];
+const mistakesInSection = text => [...differences(readYaml(text, 'section.yml'), reviewed), ...unnamed(text)];
 
 /** Every value of a workflow with the way to it. @param {unknown} value @param {string[]} [at] @returns {{ at: string[], value: unknown }[]} */
 const valuesOf = (value, at = []) => [{ at, value }, ...isRecord(value) ? Object.entries(value).flatMap(([key, child]) => valuesOf(child, [...at, key])) : []];
@@ -107,7 +107,7 @@ const valuesOf = (value, at = []) => [{ at, value }, ...isRecord(value) ? Object
 /** What is wrong with any workflow here. The others run code of this repository only, so these are rules and no
  * reviewed copy. @param {string} text @returns {string[]} */
 function mistakes(text) {
-  const workflow = /** @type {{ on: unknown, permissions: unknown, jobs: Record<string, { permissions?: unknown }> } & Record<string, any>} */ (readYaml(text));
+  const workflow = /** @type {{ on: unknown, permissions: unknown, jobs: Record<string, { permissions?: unknown }> } & Record<string, any>} */ (readYaml(text, 'a workflow'));
   const reads = { contents: 'read' };
   const found = unnamed(text);
   if (!isDeepStrictEqual(workflow.permissions, reads)) found.push('the token has to read contents and nothing else');

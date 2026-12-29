@@ -4,34 +4,40 @@
 import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
-import { join, relative } from 'node:path/posix';
 import { AxeBuilder } from '@axe-core/playwright';
-import { base, book, guide, origin, revision, sidebar, site } from '../src/guide.mjs';
+import { assets, chapters as allChapters } from '../src/chapters.mjs';
+import { base, book, guide, origin, revision, section, sidebar, site } from '../src/guide.mjs';
 import { pagesOf } from '../src/list.mjs';
 import { ensure } from '../src/mistakes.mjs';
-import { checkExternal, inAnotherSection } from './links.mjs';
+import legacy from './book-v0.11.0.json' with { type: 'json' };
+import { address, checkExternal, inAnotherSection } from './links.mjs';
 import { printed, printedOutside } from './versions.mjs';
 
-/** `chapters` are those that stand for all. @typedef {{ local: string, chapters: string[], screenshots?: string,
+/** `chapters` are those that stand for all, and `destinations` the addresses that a link can have.
+ * @typedef {{ local: string, chapters: string[], destinations: Set<string>, screenshots?: string,
  *   external: Set<string>, problems: string[] }} Look */
 
 const routes = [site, ...pagesOf(guide.list).map(page => `${base}${page.address.slice(1)}`)];
 // One page answers for every wrong address, above the engine's section and in it.
 export const missingPaths = [`${site}absent/`, `${base}nested/absent/`];
 
-/** @type {Set<string>|undefined} */
-let known;
-/** The addresses of each file: that of a folder leads to its index.html too. @param {string} root */
-const routesOf = root => known ??= new Set(readdirSync(root, { recursive: true, encoding: 'utf8', withFileTypes: true })
-  .filter(entry => entry.isFile()).map(entry => site + relative(root, join(entry.parentPath, entry.name)))
-  .flatMap(path => [path, path.replace(/\/index\.html$/, '/')]));
+/** Where a link of a page can lead: a page of the guide, an address of the old book, a file that goes with a chapter,
+ * and the reference of the crate that a host uses. There is more in the built site, such as the reference of the
+ * other crates, or /a/index.html for /a/. A link to that is a mistake. */
+export function reviewedDestinations() {
+  const api = readdirSync(`dist/${section}api/oce_api`).filter(file => file.endsWith('.html')).map(file => `${base}api/oce_api/${file}`);
+  return new Set([...routes, ...[...Object.keys(legacy.pages), ...assets].map(address), ...api]);
+}
 
-/** Follow the links of a page, as the browser reads them. @param {import('playwright').Page} page @param {Pick<Look, 'local'|'external'>} look */
-export async function checkLinks(page, { local, external }) {
+/** The same for the commit of a pull request, with one kind more: a chapter that the old book did not have. The list
+ * of the project names it, and a pull request that adds one links to it. */
+export const destinationsAlone = () => new Set([...reviewedDestinations(), ...allChapters.map(chapter => address(chapter.path))]);
+
+/** Follow the links of a page, as the browser reads them. @param {import('playwright').Page} page @param {Pick<Look, 'local'|'destinations'|'external'>} look */
+export async function checkLinks(page, { local, destinations, external }) {
   const links = await page.locator('a[href]').evaluateAll(nodes =>
     nodes.map(node => ({ href: /** @type {HTMLAnchorElement} */ (node).href, citation: node.getAttribute('data-citation') })));
   const file = new URL(page.url()).pathname.slice(site.length);
-  const destinations = routesOf('dist');
   for (const { href, citation } of links) {
     const url = new URL(href);
     if (url.origin !== local) {
