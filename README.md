@@ -62,7 +62,7 @@ git ls-remote https://github.com/jscott3201/open-control-engine 'refs/tags/v0.14
    | File | What it repeats |
    | -- | -- |
    | `src/cited.mjs` | The version, the one before it, and the library's content id |
-   | `src/reference.mjs` | The sentences around the example of "Embed the engine", from the engine's `scripts/docs/stage.py` |
+   | `src/reference.mjs` | The sentences around the example of "Embed the engine", and their links, from the engine's `scripts/docs/stage.py` |
    | `tests/commands.mjs` | The commands of the guide, which `npm run commands` runs |
    | `tests/install.mjs` | The code blocks of "Embed with Rust", with their number and order |
    | `tests/prose.mjs` | Sentences about the checkout, the version and the scope |

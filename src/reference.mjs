@@ -58,9 +58,14 @@ Continue with [Architecture](docs/architecture.md) and [CDL coverage](docs/cdl-c
 export function introductions() {
   const [, example] = /^```rust\n(.*?)^```$/ms.exec(read('README.md')) ?? [];
   ensure(example && example === read(quickstart).replace(/^(?:(?:\/\/!|#!\[).*?\n)+\n/, ''), `The README's example is not ${quickstart}`);
-  const intro = markdown(embedding(example));
-  linkChapter(intro, 'README.md');
-  return { landing: landing(read(landingPage)), quickstart: intro.html() };
+  return { landing: landing(read(landingPage)), quickstart: introduce(embedding(example)) };
+}
+
+/** Render text of this file. Its links start at the root of the engine, as in the engine's README. @param {string} text */
+export function introduce(text) {
+  const intro = markdown(text);
+  linkChapter(intro, 'README.md', guide, 'src/reference.mjs');
+  return intro.html();
 }
 
 /** Check the engine's landing page, and lead its links into the site. @param {string} text */
@@ -92,9 +97,10 @@ export function checkManifest(paths) {
   ensure(new Set(chapters.map(c => c.path)).size === chapters.length, 'Two chapters have one address');
 }
 
-/** Lead the links and pictures of a chapter to where the site or GitHub has them.
- * @param {import('cheerio').CheerioAPI} $ @param {string} file @param {import('./pages.mjs').Guide} [from] */
-export function linkChapter($, file, from = guide) {
+/** Lead the links and pictures of a chapter to where the site or GitHub has them. The messages name `writer`,
+ * the file that has the text.
+ * @param {import('cheerio').CheerioAPI} $ @param {string} file @param {import('./pages.mjs').Guide} [from] @param {string} [writer] */
+export function linkChapter($, file, from = guide, writer = file) {
   /** @type {string[]} */
   const problems = [];
   $('a[href], img[src]').each((_, node) => {
@@ -102,10 +108,10 @@ export function linkChapter($, file, from = guide) {
     try {
       node.attribs[attr] = follow(node.attribs[attr], file, from).address;
     } catch (error) {
-      problems.push(`${file}: ${/** @type {Error} */ (error).message}`);
+      problems.push(`${writer}: ${/** @type {Error} */ (error).message}`);
     }
   });
-  if (problems.length) stop(problems, 'Links of a chapter that lead nowhere:');
+  if (problems.length) stop(problems, 'Links that lead nowhere:');
 }
 
 /** @param {Map<string,number>} seen @param {string} text */

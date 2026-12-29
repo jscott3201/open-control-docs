@@ -3,7 +3,7 @@
 import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { extname, join, relative } from 'node:path';
 import { markdownToMdast } from 'satteri';
-import { hasItems, linesOf } from './declarations.mjs';
+import { hasItems, itemsOf } from './declarations.mjs';
 
 /** @typedef {import('./sources.mjs').Project} Project */
 /** @typedef {import('satteri').MdastNode} Node */
@@ -42,16 +42,37 @@ export function readText(file, limit) {
 /** The address of a file or a folder on GitHub, at the commit that the texts come from. @param {Project} project @param {string} path */
 const onGitHub = ({ repository, pinned }, path) => `${repository}/blob/${pinned}/${path}`;
 
+/** The items of each source file that a link has named, for the length of a build. @type {WeakMap<Project, Map<string, Map<string, number[]>>>} */
+const known = new WeakMap();
+
+/** @param {Project} project @param {string} path */
+function itemsIn(project, path) {
+  const files = known.get(project) ?? new Map();
+  known.set(project, files);
+  if (!files.has(path)) {
+    try {
+      files.set(path, itemsOf(path, readText(findFile(project, path), limits.source)));
+    } catch (error) {
+      throw Error(`${path}: ${/** @type {Error} */ (error).message}`, { cause: error });
+    }
+  }
+  return files.get(path);
+}
+
 /** Where a link of a chapter leads that names a file outside the site. If it names an item of a source
  * file, the address has its line. @param {Project} project @param {string} path @param {string} [fragment] */
 export function sourceAddress(project, path, fragment) {
   // Git lists no folders, only what is in them.
   const folder = path.replace(/\/$/, '');
-  if ([...project.files].some(file => file.startsWith(`${folder}/`))) return onGitHub(project, folder);
-  const file = findFile(project, path);
+  if (plainPath.test(folder) && [...project.files].some(file => file.startsWith(`${folder}/`))) {
+    if (fragment) throw Error(`${folder} is a folder, which has no place #${fragment}`);
+    return onGitHub(project, folder);
+  }
+  findFile(project, path);
   if (!fragment) return onGitHub(project, path);
   if (!hasItems(path)) return `${onGitHub(project, path)}#${fragment}`;
-  const lines = linesOf(path, readText(file, limits.source), fragment);
+  const lines = itemsIn(project, path).get(fragment) ?? [];
+  if (!lines.length && /^L\d/.test(fragment)) throw Error(`#${fragment} is a line of ${path}. A link names a declaration, not a line`);
   if (lines.length !== 1) throw Error(`${path} has ${lines.length || 'no'} declarations of ${fragment}. A link needs the name of exactly one`);
   return `${onGitHub(project, path)}#L${lines[0]}`;
 }

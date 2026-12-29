@@ -2,26 +2,28 @@
 // that links to `frame.rs#prepare` gets the address `frame.rs#L12`. The commit is fixed, and so is the line.
 import { extname } from 'node:path';
 
-/** What is no code, for each kind of file: comments and texts. Without its end, one goes on to the end of
- * the file. `NAME` stands for the item. Only a comment in a comment of Rust is not known.
+/** What is no code, for each kind of file: comments and texts. One without its end goes on to the end of the
+ * file, or of the line where the language ends it there. So no search starts over, and the time grows with
+ * the length of the file. `NAME` stands for an item. Only a comment in a comment of Rust is not known.
  * @type {Record<string, { hidden: RegExp, declared: string }>} */
 const kinds = {
   '.rs': {
-    hidden: /\/\/.*|\/\*[\s\S]*?(?:\*\/|$)|(?<!\w)[bc]?r(#*)"[\s\S]*?(?:"\1|$)|"(?:[^"\\]|\\[\s\S])*(?:"|$)|'(?:\\.[^'\n]*|[^\\'\n])'/gu,
-    declared: String.raw`^[ \t]*(?:pub(?:\([^()\n]*\))?[ \t]+)?(?:(?:const|async|unsafe|extern[ \t]+"[^"\n]*")[ \t]+)*(?:fn|struct|enum|union|trait|mod|type|const|static(?:[ \t]+mut)?)[ \t]+NAME\b|^[ \t]*macro_rules[ \t]*![ \t]*(?:r#)?NAME\b`,
+    hidden: /\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|(?<!\w)[bc]?r(#*)"[\s\S]*?(?:"\1|$)|"[^"\\]*(?:\\[\s\S][^"\\]*)*(?:"|\\?$)|'(?:\\[^\n][^'\n]*|[^\\'\n])'/gu,
+    declared: String.raw`^[ \t]*(?:pub(?:\([^()\n]*\))?[ \t]+)?(?:(?:const|async|unsafe|extern[ \t]+"[^"\n]*")[ \t]+)*(?:fn|struct|enum|union|trait|mod|type|const|static(?:[ \t]+mut)?)[ \t]+NAME|^[ \t]*macro_rules[ \t]*![ \t]*(?:r#)?NAME`,
   },
   '.py': {
-    hidden: /#.*|("""|''')(?:[^\\]|\\[\s\S])*?(?:\1|$)|"(?:[^"\\\n]|\\[\s\S])*"|'(?:[^'\\\n]|\\[\s\S])*'/g,
-    declared: String.raw`^[ \t]*(?:(?:async[ \t]+)?def|class)[ \t]+NAME\b|^NAME[ \t]*(?::(?=[ \t]*\S)|=(?!=))`,
+    hidden: /#[^\n]*|("""|''')[^\\]*?(?:\\[\s\S][^\\]*?)*(?:\1|\\?$)|"[^"\\\n]*(?:\\[\s\S][^"\\\n]*)*"?|'[^'\\\n]*(?:\\[\s\S][^'\\\n]*)*'?/g,
+    declared: String.raw`^[ \t]*(?:(?:async[ \t]+)?def|class)[ \t]+NAME|^NAME[ \t]*(?::(?=[ \t]*\S)|=(?!=))`,
   },
   '.sh': {
-    hidden: /\\[\s\S]|(?<![^\s;|&(])#.*|\$'(?:[^'\\]|\\[\s\S])*(?:'|$)|'[^']*(?:'|$)|"(?:[^"\\]|\\[\s\S])*(?:"|$)|(?<!<)<<-?[ \t]*(['"]?)([A-Za-z_]\w*)\1(?=[\s;|&)<>]).*\n(?:(?!\t*\2(?:\n|$)).*(?:\n|$))*/g,
+    hidden: /\\[\s\S]|(?<![^\s;|&(])#[^\n]*|\$'[^'\\]*(?:\\[\s\S][^'\\]*)*(?:'|\\?$)|'[^']*(?:'|$)|"[^"\\]*(?:\\[\s\S][^"\\]*)*(?:"|\\?$)|(?<!<)<<-?[ \t]*(['"]?)([A-Za-z_]\w*)\1(?=[\s;|&)<>])[^\n]*(?:\n(?!\t*\2(?:\n|$))[^\n]*)*/g,
     declared: String.raw`^[ \t]*(?:function[ \t]+NAME(?:[ \t]*\(\))?|NAME[ \t]*\(\))[ \t]*(?:[{(]|$)|^(?:readonly[ \t]+|export[ \t]+|declare(?:[ \t]+-[A-Za-z]+)*[ \t]+)?NAME=`,
   },
 };
 
-/** Spaces in place of a text, with its lines. @param {string} text */
-const blank = text => text.replace(/[^\n]/g, ' ');
+/** Spaces in place of what is no code. Its lines stay, and so do the quotes of a text, because `extern "C" fn`
+ * and `name: "Type"` need them. @param {string} found */
+const blank = found => found.replace(/^[/\\#<]/.test(found) ? /[^\n]/g : /[^\n"']/g, ' ');
 
 /** Leave out what the macros of a Rust file write. @param {string} code */
 function withoutMacros(code) {
@@ -32,7 +34,7 @@ function withoutMacros(code) {
     result += code.slice(end, start);
     end = start;
     for (let depth = 1; end < code.length && depth; end++) depth += '{(['.includes(code[end]) ? 1 : '})]'.includes(code[end]) ? -1 : 0;
-    result += blank(code.slice(start, end));
+    result += code.slice(start, end).replace(/[^\n]/g, ' ');
   }
   return result + code.slice(end);
 }
@@ -40,11 +42,19 @@ function withoutMacros(code) {
 /** Can a link name an item of this file? @param {string} file */
 export const hasItems = file => extname(file) in kinds;
 
-/** The lines that declare an item, from 1. @param {string} file @param {string} text @param {string} name @returns {number[]} */
-export function linesOf(file, text, name) {
-  if (!/^[A-Za-z_]\w*$/.test(name)) return [];
+/** The items that a file declares, each with its lines, from 1. @param {string} file @param {string} text */
+export function itemsOf(file, text) {
   const { hidden, declared } = kinds[extname(file)];
   const visible = text.replace(hidden, blank);
   const code = extname(file) === '.rs' ? withoutMacros(visible) : visible;
-  return [...code.matchAll(RegExp(declared.replaceAll('NAME', name), 'gm'))].map(({ index }) => code.slice(0, index).split('\n').length);
+  /** @type {Map<string, number[]>} */
+  const items = new Map();
+  let [line, next] = [1, code.indexOf('\n')];
+  for (const found of code.matchAll(RegExp(declared.replaceAll('NAME', String.raw`([A-Za-z_]\w*)`), 'gm'))) {
+    for (; next >= 0 && next < found.index; next = code.indexOf('\n', next + 1)) line++;
+    const name = found[1] ?? found[2] ?? found[3];
+    const lines = items.get(name);
+    if (lines) lines.push(line); else items.set(name, [line]);
+  }
+  return items;
 }

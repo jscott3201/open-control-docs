@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { drafts } from '../src/chapters.mjs';
 import { citedBy } from '../src/cited.mjs';
-import { checkManifest, landing } from '../src/reference.mjs';
+import { checkManifest, introduce, landing } from '../src/reference.mjs';
 import { git } from '../src/processes.mjs';
 import { engine } from '../src/sources.mjs';
 
@@ -20,5 +20,8 @@ assert.throws(() => landing('<a href="x\n::error::y">z</a>'), { name: 'Error', m
 assert.throws(() => landing('<script>x</script>'), /only elements and text are allowed/);
 assert.throws(() => landing('<img>'), /<img> is not allowed/);
 assert.match(landing('<h1 id="x">y</h1><a href="quickstart.html">z</a>') ?? '', /^<h2 id="x">y<\/h2><a href="\/open-control-docs\/engine\/quickstart\.html">z<\/a>$/);
+// These sentences stand in this repository, so a mistake in them is none of the engine's.
+assert.throws(() => introduce('[x](docs/missing.md)'), { message: 'Links that lead nowhere:\nsrc/reference.mjs: the link "docs/missing.md" leads to no file of the project' });
+assert.match(introduce('[x](docs/architecture.md)') ?? '', /href="\/open-control-docs\/engine\/docs\/architecture\.html"/);
 assert.throws(() => citedBy('0.0.0'), /Review src\/cited\.mjs/);
 console.log('Exact documentation inventory checked');

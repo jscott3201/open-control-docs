@@ -55,7 +55,13 @@ export function follow(href, file, { origin, site, section, project, list }) {
   }
   const chapter = list.chapters.includes(file) || list.archive.includes(file);
   const address = list.addresses.get(target);
-  if (!address && chapter && path.startsWith('../') && !target.startsWith('../')) return { address: sourceAddress(project, target, fragment) };
+  if (!address && chapter && path.startsWith('../') && !target.startsWith('../')) {
+    try {
+      return { address: sourceAddress(project, target, fragment) };
+    } catch (error) {
+      throw Error(`the link "${href}": ${/** @type {Error} */ (error).message}`, { cause: error });
+    }
+  }
   if (path.startsWith('/') || !address) {
     throw Error(project.files.has(target) ? `the link "${href}" leads to a file that is not on the site${chapter ? '' : `. Write {{file: ${target}}}`}`
       : `the link "${href}" leads to no file of the project`);
