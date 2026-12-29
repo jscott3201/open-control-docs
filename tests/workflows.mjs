@@ -67,18 +67,21 @@ if test "$PINNED" != false && test -n "$REF"; then
 fi
 commit='^[0-9a-f]{40}$'
 branch='^[A-Za-z0-9][A-Za-z0-9_-]*([./][A-Za-z0-9][A-Za-z0-9_-]*)*$'
+# Nothing in a refusal can be a command for the runner, which looks for ##[ anywhere in a line.
+shown=\${REF//[^A-Za-z0-9._\\/-]/?}
+shown=\${shown:0:100}
 if test -z "$REF" || test "$REF" = "$OWN_REF"; then
   chosen=
 elif test "$REF" = "$OWN_COMMIT"; then
   chosen=$REF
 elif test "$EVENT" = pull_request || test "$EVENT" = push; then
-  printf 'The section of a %s is built from its own commit, not from the ref %q\\n' "$EVENT" "$REF"; exit 1
+  printf 'The section of a %s is built from its own commit, not from the ref %s\\n' "$EVENT" "$shown"; exit 1
 elif [[ $REF =~ $commit ]]; then
   chosen=$REF
 elif [[ $REF =~ $branch && $REF != refs/* ]]; then
   chosen=refs/heads/$REF
 else
-  printf 'The input ref has to be the name of a branch, such as main, or a commit of 40 characters, not %q\\n' "$REF"; exit 1
+  printf 'The input ref has to be the name of a branch, such as main, or a commit of 40 characters, not %s\\n' "$shown"; exit 1
 fi
 echo "ref=$chosen" >> "$GITHUB_OUTPUT"
 `,
@@ -289,6 +292,7 @@ refuse(text, mistakesInSection, [
   ['a ref that has no effect', '          ref: ${{ steps.call.outputs.ref }}\n', '', /^jobs\.section\.steps\.1\.with\.ref: missing$/],
   ['a ref by itself', "default: ''", 'default: main', /inputs\.ref\.default: "main"$/],
   ['a ref of any form', "branch='^[A-Za-z0-9]", "branch='^.*|[A-Za-z0-9]", /steps\.0\.run/],
+  ['a refusal that shows the ref as it is', '"$EVENT" "$shown"', '"$EVENT" "$REF"', /steps\.0\.run/],
   ['a ref in the shell', 'test -z "$REF"', 'test -z "${{ inputs.ref }}"', /steps\.0\.run/],
   ['a pull request with the ref of something else', 'test "$EVENT" = pull_request ||', 'false ||', /steps\.0\.run/],
   // A check that is green and tested nothing.
@@ -436,6 +440,9 @@ function decide(env) {
     { env: { PATH: process.env.PATH, LC_ALL: 'C', SITE: site, GITHUB_OUTPUT: output, ...env }, encoding: 'utf8' });
   return { status, stdout, ref: readFileSync(output, 'utf8') };
 }
+/** What a runner reads as a command, at the start of a line or, in the older form, anywhere in it. With a character
+ * such as é or a tab, the quoting of the shell (%q) would leave the older form as it is. */
+const runnerCommands = ['::error::x', 'x\n::set-output name=ref::x', '##[group]x', 'é##[stop-commands]abcdefgh', '\t##[error]forged%0A::error::x', 'x\u0001##[endgroup]'];
 const [ownRef, ownCommit, anyCommit] = ['refs/pull/7/merge', 'b'.repeat(40), 'c0'.repeat(20)];
 /** @type {[event: string, pinned: string, caller: string, status: number][]} */
 const calls = [
@@ -457,20 +464,22 @@ const refs = [
   // What the event has itself is right for every event.
   ...['pull_request', 'push', 'schedule', 'workflow_dispatch'].flatMap(name => /** @type {[string, string, string][]} */ ([[name, ownRef, ''], [name, ownCommit, ownCommit]])),
   // A pull request and a push cannot name something else.
-  ...['pull_request', 'push'].flatMap(name => ['main', anyCommit, 'refs/pull/8/merge', '$(exit 0)'].map(ref => /** @type {[string, string]} */ ([name, ref]))),
+  ...['pull_request', 'push'].flatMap(name => ['main', anyCommit, 'refs/pull/8/merge', '$(exit 0)', ...runnerCommands].map(ref => /** @type {[string, string]} */ ([name, ref]))),
   ...['schedule', 'workflow_dispatch'].flatMap(name => /** @type {[string, string, string?][]} */ ([
     ...['development', 'main', 'site/v0.14.0', 'a_b-c/D.1'].map(ref => [name, ref, `refs/heads/${ref}`]),
     [name, anyCommit, anyCommit],
     // A short commit and a tag have the form of a branch. Then the checkout looks for that branch and finds none.
     [name, 'c0c0c0c', 'refs/heads/c0c0c0c'], [name, 'v0.14.0', 'refs/heads/v0.14.0'],
+    // Only 40 characters of 0-9 and a-f are a commit.
+    ...['C0'.repeat(20), 'c'.repeat(39), 'c'.repeat(41)].map(ref => [name, ref, `refs/heads/${ref}`]),
     // The full name of a ref, a pull request, and what Git reads in another way than as a name.
     ...['refs/heads/main', 'refs/tags/v0.14.0', 'refs/pull/8/merge', 'main~1', 'main^', 'main:x', '@', 'main@{1}', '+main', '*', 'ma?n'].map(ref => [name, ref]),
     // What Git refuses as the name of a branch.
     ...['-main', '--upload-pack=x', '/main', 'main/', 'a//b', 'a..b', '../x', '.x', 'a/.b', 'main.', 'a\\b'].map(ref => [name, ref]),
     // What a shell, or the file with the outputs of a step, would read as more than one value.
     ...['main x', ' main', 'main ', '$(exit 0)', '`exit 0`', '$HOME', 'main;exit', 'main&&x', '"main"', "'main'", 'main\nref=x', 'main\n', '\nmain', `${anyCommit}\nmain`, 'main\r', 'main\tx'].map(ref => [name, ref]),
-    // What a runner would read as a command, and letters that look like others.
-    ...['::error::x', 'x\n::set-output name=ref::x', '##[group]x', 'm\u0430in', '\ufeffmain', 'maïn'].map(ref => [name, ref]),
+    // What a runner would read as a command, letters that look like others, and a long one.
+    ...[...runnerCommands, '~'.repeat(5000), 'm\u0430in', '\ufeffmain', 'maïn'].map(ref => [name, ref]),
   ])),
 ];
 for (const [EVENT, REF, chosen] of refs) {
@@ -478,7 +487,7 @@ for (const [EVENT, REF, chosen] of refs) {
   const at = `${EVENT} with the ref ${JSON.stringify(REF)}`;
   assert.equal(status, chosen === undefined ? 1 : 0, `${at}: ${stdout}`);
   assert.equal(ref, chosen === undefined ? '' : `ref=${chosen}\n`, at);
-  if (chosen === undefined) assert.match(stdout, /^The (?:section of a \w+ is built from its own commit|input ref has to be the name of a branch)[^\r\n]*\n$/, `${at}: a refusal says why, in one line`);
+  if (chosen === undefined) assert.match(stdout, /^The (?:section of a \w+ is built from its own commit|input ref has to be the name of a branch)[ ,\w]*[ ,\w.\/?-]{0,120}\n$/, `${at}: a refusal says why, in one line and with no character that could make a command`);
 }
 assert.equal(decide({ EVENT: 'schedule', PINNED: 'true', CALLER: site, REF: 'main', OWN_REF: ownRef, OWN_COMMIT: ownCommit }).status, 1, 'pinned with a ref');
 rmSync(dirname(output), { recursive: true });

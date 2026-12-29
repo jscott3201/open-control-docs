@@ -61,18 +61,21 @@ jobs:
           fi
           commit='^[0-9a-f]{40}$'
           branch='^[A-Za-z0-9][A-Za-z0-9_-]*([./][A-Za-z0-9][A-Za-z0-9_-]*)*$'
+          # Nothing in a refusal can be a command for the runner, which looks for ##[ anywhere in a line.
+          shown=${REF//[^A-Za-z0-9._\/-]/?}
+          shown=${shown:0:100}
           if test -z "$REF" || test "$REF" = "$OWN_REF"; then
             chosen=
           elif test "$REF" = "$OWN_COMMIT"; then
             chosen=$REF
           elif test "$EVENT" = pull_request || test "$EVENT" = push; then
-            printf 'The section of a %s is built from its own commit, not from the ref %q\n' "$EVENT" "$REF"; exit 1
+            printf 'The section of a %s is built from its own commit, not from the ref %s\n' "$EVENT" "$shown"; exit 1
           elif [[ $REF =~ $commit ]]; then
             chosen=$REF
           elif [[ $REF =~ $branch && $REF != refs/* ]]; then
             chosen=refs/heads/$REF
           else
-            printf 'The input ref has to be the name of a branch, such as main, or a commit of 40 characters, not %q\n' "$REF"; exit 1
+            printf 'The input ref has to be the name of a branch, such as main, or a commit of 40 characters, not %s\n' "$shown"; exit 1
           fi
           echo "ref=$chosen" >> "$GITHUB_OUTPUT"
       - name: Check out the project
