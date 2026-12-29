@@ -38,6 +38,8 @@ function read(file) {
   for (let part = file; part !== '.'; part = dirname(part)) {
     ensure(!lstatSync(join(engine.root, part)).isSymbolicLink(), `${part} is a link`);
   }
+  const { size } = lstatSync(join(engine.root, file));
+  ensure(size <= limits.chapter, `${file} has ${size} bytes. At most ${limits.chapter} are possible`);
   return readFileSync(join(engine.root, file), 'utf8');
 }
 

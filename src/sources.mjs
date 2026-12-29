@@ -8,8 +8,9 @@ import { git } from './processes.mjs';
 
 /** An entry of pins.json. `commit` is the tag's own. `texts` is a later one, if texts of the release were
  * corrected. @typedef {{ repository: string, tag: string, commit: string, texts?: string }} Pin */
-/** `checkout` is the commit that the build takes. In a trial, it is not the one in pins.json.
- * @typedef {Pin & { name: string, root: string, checkout: string, trial: boolean, local: string|undefined }} Source */
+/** `checkout` is the commit that the build takes. In a trial, it is not the one in pins.json. `alone` says that
+ * it is a commit of a pull request, from which only this section is built. That commit is then `commit` too.
+ * @typedef {Pin & { name: string, root: string, checkout: string, trial: boolean, alone?: boolean, local: string|undefined }} Source */
 /** What the pages of a project can name. `commit` is the release's own, which a reader checks out.
  * `pinned` is the one that the pages come from, and `files` are its files. `reference` is the address of
  * the project's Rust reference, if the site has one.
@@ -20,6 +21,9 @@ import { git } from './processes.mjs';
  * the engine's documentation are not in it: the tests run them from the checkout. A project without an
  * entry can only be built at the release itself. @type {Record<string, string|undefined>} */
 const textsOf = { engine: 'docs/' };
+
+/** Where the commit of a pull request is built. The pinned checkout stays as it is. @param {string} name */
+export const rootAlone = name => `sources/pull-request/${name}`;
 
 /** @param {string} name */
 const uncorrected = name => `the texts of ${name} cannot be corrected without a new release`;
@@ -56,14 +60,18 @@ export function readPins(file) {
 const pins = readPins('pins.json');
 
 /** For editing with `npm run dev`, DOCS_SOURCE_ENGINE can name a local checkout of the engine. For a
- * trial build of a correction before it is merged, DOCS_TRIAL_ENGINE can name its commit.
+ * trial build of a correction before it is merged, DOCS_TRIAL_ENGINE can name its commit. section.mjs sets
+ * DOCS_SECTION_ENGINE to the commit of a pull request, which it has put into a folder of its own.
  * @param {string} name @returns {Source} */
 function source(name) {
   const local = process.env[`DOCS_SOURCE_${name.toUpperCase()}`] || undefined;
   const trial = process.env[`DOCS_TRIAL_${name.toUpperCase()}`] || undefined;
   assert(!trial || fullCommit.test(trial) && !process.env.CI, `DOCS_TRIAL_${name.toUpperCase()} takes a full commit, for a trial on one's own machine and never in CI`);
+  const alone = process.env[`DOCS_SECTION_${name.toUpperCase()}`] || undefined;
+  assert(!alone || fullCommit.test(alone) && !local && !trial, `DOCS_SECTION_${name.toUpperCase()} takes a full commit, without a trial or a local checkout. Run: node section.mjs ${name} <folder>`);
   const pin = checkPin(name, pins[name]);
-  return { name, ...pin, checkout: trial ?? pin.texts ?? pin.commit, trial: !!trial, local, root: resolve(local ?? `sources/${name}`) };
+  if (alone) return { name, repository: pin.repository, tag: pin.tag, commit: alone, checkout: alone, trial: false, alone: true, local, root: resolve(rootAlone(name)) };
+  return { name, ...pin, checkout: trial ?? pin.texts ?? pin.commit, trial: !!trial, alone: false, local, root: resolve(local ?? `sources/${name}`) };
 }
 
 export const engine = source('engine');
@@ -188,9 +196,10 @@ export function requireRelease(root, { name, tag, commit, checkout, trial }) {
 
 /** @param {Source} source */
 export function requirePinned(source) {
-  const { name, root, local, checkout } = source;
+  const { name, root, local, checkout, alone } = source;
   assert(!local, `DOCS_SOURCE_${name.toUpperCase()} is only for npm run dev. A production build takes the commit in pins.json.`);
   requireOwnFolder(root);
   requireCleanCheckout(root, checkout);
-  requireRelease(root, source);
+  // A pull request can change everything, and is no release yet.
+  if (!alone) requireRelease(root, source);
 }

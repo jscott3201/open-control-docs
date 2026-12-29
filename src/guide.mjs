@@ -1,6 +1,6 @@
 import { edition, short } from './identity.mjs';
 import { citedBy } from './cited.mjs';
-import { readList, sidebarOf } from './list.mjs';
+import { addressesOf, listFile, readList, sidebarOf } from './list.mjs';
 import { engine, projectOf, sources } from './sources.mjs';
 export const { revision, version, release } = edition;
 /** The commit that the texts come from. Its code is that of the release. */
@@ -17,15 +17,17 @@ export const origin = 'https://jscott3201.github.io';
 export const source = `${repository}/blob/${pinned}/`;
 export const book = `${base}docs/`;
 export const quickstart = 'crates/oce-api/examples/quickstart.rs';
-// A local checkout for editing may already have the next version.
-export const { upgradeFrom, libraryPin } = citedBy(engine.local ? engine.tag.slice(1) : version);
+// A local checkout for editing and a pull request may already have the next version.
+export const { upgradeFrom, libraryPin } = citedBy(engine.tag.slice(1));
 
-// A local checkout for editing says itself which version it is.
-const project = { ...projectOf(engine), version: /** @type {string} */ (version), reference: `${base}api/` };
+// They say themselves which version they are.
+const project = { ...projectOf(engine), version: /** @type {string} */ (version), tag: edition.tag, reference: `${base}api/` };
+const others = sources.filter(source => source !== engine).map(source => projectOf(source));
 /** The pages of the engine, from its docs/site.json. @type {import('./pages.mjs').Guide} */
 export const guide = {
   origin, site, section, project, list: readList(project),
-  projects: new Map(sources.map(source => [source.name, source === engine ? project : projectOf(source)])),
+  projects: new Map([project, ...others].map(entry => [entry.name, entry])),
+  others: new Map(others.flatMap(other => other.files.has(listFile) ? [[`${other.name}/`, addressesOf(other)]] : [])),
 };
 export const sidebar = sidebarOf(guide.list, section, label);
 /** The page that lists the chapters, as Starlight names it. */

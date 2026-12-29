@@ -3,7 +3,7 @@ import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writ
 import { join } from 'node:path';
 import { load } from 'cheerio';
 import { engineeringFiles } from '../assemble.mjs';
-import { buildRustdoc, documentedFeatures, identity, integrate, reserveApi, verifyBuild } from '../rustdoc.mjs';
+import { buildRustdoc, documentedFeatures, identity, integrate, reserveApi, reviewedWaves, verifyBuild, wavesOf } from '../rustdoc.mjs';
 import pins from '../pins.json' with { type: 'json' };
 import { section } from '../src/guide.mjs';
 import { engine } from '../src/sources.mjs';
@@ -38,6 +38,7 @@ assert.throws(() => documentedFeatures([consumer, [model]]), /oce-model in an ea
 assert.throws(() => documentedFeatures([[model, ...consumer]]), /oce-model in an earlier wave/);
 assert.throws(() => documentedFeatures([[{ ...model, features: ['alloc'] }], consumer]),
   /oce-model documentation lacks feature std/);
+assert.deepEqual(wavesOf('oce-api'), reviewedWaves, 'The section of a pull request documents the crates in the reviewed order');
 console.log('Rejected reversed and same-wave dependencies and missing documented features');
 const pointKey = readFileSync(join(api, 'oce_semantics/enum.PointKey.html'), 'utf8');
 checkPointKey(pointKey);

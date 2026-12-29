@@ -50,7 +50,7 @@ for (const [file, text] of Object.entries(contents)) {
 }
 /** @type {import('../src/pages.mjs').Guide} */
 const guide = {
-  origin: 'https://docs.example', site: '/open-control-docs/', section: 'sample/', projects: new Map(),
+  origin: 'https://docs.example', site: '/open-control-docs/', section: 'sample/', projects: new Map(), others: new Map([['other/', new Set(['', 'rules/', 'docs/a.html'])]]),
   project: { name: 'sample', root, repository: 'https://github.com/owner/sample', version: '1.2.3', tag: 'v1.2.3', commit: 'a', pinned: 'b', files: new Set(Object.keys(contents)) },
   list: { pages: [], groups: [], chapters: ['docs/README.md', 'docs/design.md'], archive: ['docs/old/note.md'], files: ['docs/picture.svg'], unpublished: ['docs/draft.md'],
     addresses: new Map([['docs/README.md', '/docs/index.html'], ['docs/design.md', '/docs/design.html'], ['docs/old/note.md', '/docs/old/note.html'], ['docs/guide/first.md', '/start/first/'], ['docs/picture.svg', '/docs/picture.svg']]) },
@@ -100,6 +100,9 @@ try {
     ['docs/design.md', '../src/run.rs#write', `${there}src/run.rs#L11`],
     ['docs/design.md', '../src/run.rs#enter', `${there}src/run.rs#L21`],
     ['docs/design.md', 'https://example.org/a?b#c', 'https://example.org/a?b#c'],
+    ['docs/design.md', 'https://docs.example/open-control-docs/other/rules/#a', '/open-control-docs/other/rules/#a'],
+    ['docs/design.md', 'https://docs.example/open-control-docs/other/docs/a.html', '/open-control-docs/other/docs/a.html'],
+    ['docs/design.md', 'https://docs.example/open-control-docs/other/', '/open-control-docs/other/'],
   ]) assert.equal(linked(`[x](${href})`, file), address, `${file}: ${href}`);
   assert.equal(linked('![x](picture.svg)', 'docs/design.md'), `${here}docs/picture.svg`);
 
@@ -118,6 +121,7 @@ try {
     ['item of a file that is too large', ['../src/large.rs#x'], /^docs\/design\.md: the link "\.\.\/src\/large\.rs#x": src\/large\.rs: the file has 1000001 bytes\. At most 1000000 are possible$/],
     ['item of a file that is not text', ['../src/bytes.rs#x'], /^docs\/design\.md: the link "\.\.\/src\/bytes\.rs#x": src\/bytes\.rs: .*not valid/],
     ['link with a question mark', ['design.md?x', 'design.md?x#a', '../src/run.rs?x', '?x'], /has a question mark, which only a link that leaves the site can have$/],
+    ['page of another section', ['https://docs.example/open-control-docs/other/new/', 'https://docs.example/open-control-docs/other/rules', 'https://docs.example/open-control-docs/other/rules/?x'], /leads to no page of the section other\/ in its pinned version$/],
     ['address', ['javascript:x', 'http://example.org', 'mailto:a@example.org', '//example.org', 'https://docs.example/open-control-docs/', ''], /cannot lead to|has to start with https|leads to this site|names no file|no valid address/],
   ];
   // markdown-it makes no link of some of these, so they are put in afterwards.

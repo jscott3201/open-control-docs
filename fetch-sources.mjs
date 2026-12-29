@@ -38,8 +38,9 @@ function hasRelease(source) {
 
 /** @param {Source} source */
 export function fetchSource(source) {
-  const { local, root, repository, tag, commit, checkout, trial } = source;
-  if (local) return requirePinned(source);
+  const { local, alone, root, repository, tag, commit, checkout, trial } = source;
+  // section.mjs has put the commit of a pull request there.
+  if (local || alone) return requirePinned(source);
   requireOwnFolder(root);
   if (!existsSync(join(root, '.git'))) {
     mkdirSync(root, { recursive: true });
@@ -72,7 +73,8 @@ export function fetchSource(source) {
 if (import.meta.main) {
   for (const source of sources) {
     fetchSource(source);
-    const { name, tag, commit, checkout, trial } = source;
-    console.log(`${name}: ${tag}, commit ${commit}, ${trial ? `TRIAL of the texts of ${checkout}, ` : checkout === commit ? '' : `texts of ${checkout}, `}clean`);
+    const { name, tag, commit, checkout, trial, alone } = source;
+    if (alone) console.log(`${name}: commit ${commit} of a pull request, clean. Only this section is built`);
+    else console.log(`${name}: ${tag}, commit ${commit}, ${trial ? `TRIAL of the texts of ${checkout}, ` : checkout === commit ? '' : `texts of ${checkout}, `}clean`);
   }
 }

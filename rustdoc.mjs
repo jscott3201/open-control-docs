@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { requireProductionInputs } from './assemble.mjs';
 import { checkReferences } from './src/api.mjs';
 import { base, guide, label, libraryPin, release, revision, section, upgradeFrom, version } from './src/guide.mjs';
-import { builder, documentation, edition, trial } from './src/identity.mjs';
+import { alone, builder, documentation, edition, trial } from './src/identity.mjs';
 import { toolEnvironment } from './src/processes.mjs';
 import { engine, sources } from './src/sources.mjs';
 
@@ -15,15 +15,17 @@ import { engine, sources } from './src/sources.mjs';
 // Rustdoc links to a local dependency only if its output directory exists.
 // Cargo clears each crate's directory as its job starts, so finish dependency
 // docs first. Only independent crates can share a wave.
-const waves = [
+export const reviewedWaves = [
   ['oce-diag', 'oce-model'],
   ['oce-blocks', 'oce-expr', 'oce-semantics'],
   ['oce-cxf', 'oce-graph', 'oce-validate'],
   ['oce-api'],
 ];
-const packages = waves.flat().sort();
-const selections = waves.map(wave => wave.flatMap(name => ['-p', name]));
-const crateNames = packages.map(name => name.replace('-', '_'));
+/** @type {string[][]|undefined} */
+let computed;
+// A pull request can add a crate, which is reviewed when the pin moves to it.
+const waves = () => engine.alone ? computed ??= wavesOf('oce-api') : reviewedWaves;
+const selections = () => waves().map(wave => wave.flatMap(name => ['-p', name]));
 const manifest = 'build.json';
 const api = `${section}api`;
 /** @param {string} tool @param {...string} args */
@@ -48,6 +50,23 @@ function workspaceTree(args) {
   });
 }
 
+/** The waves as Cargo sees them: a crate comes right after the last one that it depends on. @param {string} entry */
+export function wavesOf(entry) {
+  /** @type {Map<string, number>} */
+  const places = new Map();
+  /** @param {string} name @returns {number} */
+  const placeOf = name => {
+    const known = places.get(name);
+    if (known !== undefined) return known;
+    const needed = workspaceTree(['-p', name]).filter(({ root }) => !root).map(row => placeOf(row.name));
+    const place = Math.max(-1, ...needed) + 1;
+    places.set(name, place);
+    return place;
+  };
+  const last = placeOf(entry);
+  return Array.from({ length: last + 1 }, (_, i) => [...places].filter(([, place]) => place === i).map(([name]) => name).sort());
+}
+
 /** @param {ReturnType<typeof workspaceTree>[]} trees */
 export function documentedFeatures(trees) {
   /** @type {Record<string, string[]>} */
@@ -69,11 +88,11 @@ export function documentedFeatures(trees) {
 }
 
 function referenceFeatures() {
-  const trees = selections.map(workspaceTree);
+  const trees = selections().map(workspaceTree);
   const documented = documentedFeatures(trees);
   const host = Object.fromEntries(workspaceTree(['-p', 'oce-api']).map(row => [row.name, row.features]));
   for (const features of [host, documented]) {
-    assert.deepEqual(Object.keys(features).sort(), packages, 'Review workspace documentation closure');
+    assert.deepEqual(Object.keys(features).sort(), waves().flat().sort(), 'Review workspace documentation closure');
   }
   return { hostFeatures: host, documentedFeatures: documented };
 }
@@ -85,8 +104,8 @@ export function identity() {
   const rustc = run('rustc', '--version');
   for (const tool of [rustdoc, rustc]) assert.equal(tool.split(' ')[1], pin);
   return {
-    ...edition, builder, ...documentation && { documentation }, ...trial && { trial }, base, libraryPin, upgradeFrom,
-    pins: Object.fromEntries(sources.map(({ name, tag, commit, texts }) => [name, { tag, commit, ...texts && { texts } }])),
+    ...edition, builder, ...documentation && { documentation }, ...trial && { trial }, ...alone && { alone }, base, libraryPin, upgradeFrom,
+    pins: Object.fromEntries(sources.filter(source => !source.alone).map(({ name, tag, commit, texts }) => [name, { tag, commit, ...texts && { texts } }])),
     astro: JSON.parse(readFileSync('node_modules/astro/package.json', 'utf8')).version,
     starlight: JSON.parse(readFileSync('node_modules/@astrojs/starlight/package.json', 'utf8')).version,
     rustdoc, rustc, cargo: run('cargo', '--version'), node: process.version,
@@ -128,7 +147,7 @@ export function reserveApi(root) {
 /** @param {string} doc */
 export function integrate(doc) {
   const crates = readFileSync(join(doc, 'crates.js'), 'utf8').split(' = ')[1].split(';')[0];
-  assert.deepEqual(JSON.parse(crates), crateNames);
+  assert.deepEqual(JSON.parse(crates), waves().flat().map(name => name.replaceAll('-', '_')).sort());
   for (const file of readdirSync(doc, { recursive: true, encoding: 'utf8' })) {
     if (!file.endsWith('.html')) continue;
     const path = join(doc, file);
@@ -179,7 +198,7 @@ export function buildRustdoc(out, env) {
   mkdirSync(join(engine.root, 'target'), { recursive: true });
   const target = mkdtempSync(join(engine.root, 'target/public-api-'));
   try {
-    for (const args of selections) {
+    for (const args of selections()) {
       execFileSync('cargo', ['doc', '--locked', '--lib', '--no-deps', ...args, '--target-dir', target], {
         cwd: engine.root, stdio: 'inherit',
         env: { ...toolEnvironment(env), CARGO_ENCODED_RUSTDOCFLAGS: '-Dwarnings', RUSTDOCFLAGS: '-Dwarnings' },

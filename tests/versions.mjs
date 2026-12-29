@@ -5,9 +5,18 @@ import { load } from 'cheerio';
 import pins from '../pins.json' with { type: 'json' };
 import { section } from '../src/guide.mjs';
 import { git } from '../src/processes.mjs';
+import { rootAlone } from '../src/sources.mjs';
+
+/** The commit of a pull request, if the section is built alone from one. It says itself which version it is for. */
+function engineAlone() {
+  const commit = process.env.DOCS_SECTION_ENGINE;
+  if (!commit) return;
+  const [, version] = /^\[workspace\.package\]\nversion = "([^"]+)"/m.exec(git(rootAlone('engine'), 'show', `${commit}:Cargo.toml`)) ?? assert.fail('No version of the engine');
+  return { ...pins.engine, tag: `v${version}`, commit, texts: undefined };
+}
 
 /** @type {import('../src/sources.mjs').Pin} */
-const { tag, commit, texts = commit } = pins.engine;
+const { tag, commit, texts = commit } = engineAlone() ?? pins.engine;
 const pinned = process.env.DOCS_TRIAL_ENGINE || texts;
 /** The later commit that the texts come from, if there is one. */
 export const later = pinned === commit ? undefined : pinned;

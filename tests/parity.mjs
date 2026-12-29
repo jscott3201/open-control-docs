@@ -120,6 +120,10 @@ function compare(path, expected, actual) {
   }
 }
 
+/** Change a page, which the comparison has to notice. The examples are of the pinned pages.
+ * @param {() => void} change */
+const control = change => { if (!engine.alone) change(); };
+
 for (const path of [...chapters.map(c => c.path), 'quickstart.html', 'print.html']) {
   const expected = snapshot(content(path, true), path, path === 'print.html');
   const page = content(path, false);
@@ -127,7 +131,7 @@ for (const path of [...chapters.map(c => c.path), 'quickstart.html', 'print.html
   compare(path, expected, actual);
   console.log(`${path}: ${actual.outline.length} headings (${actual.outline.filter(h => h.id).length} with IDs), ` +
     `${actual.tables.length} tables, ${actual.fences.length} fences, ${actual.images.length} images, ${actual.links.length} links`);
-  if (path === 'quickstart.html') {
+  if (path === 'quickstart.html') control(() => {
     if (!rendered) {
       const link = page('a[href$="docs/architecture.html"]');
       const href = link.attr('href') ?? '';
@@ -137,17 +141,17 @@ for (const path of [...chapters.map(c => c.path), 'quickstart.html', 'print.html
     }
     page('blockquote').remove();
     assert.throws(() => compare(path, expected, snapshot(page, path, false)), /text differs/);
-  }
-  if (path === 'docs/architecture.html') {
+  });
+  if (path === 'docs/architecture.html') control(() => {
     page('img').first().attr('alt', '');
     assert.throws(() => compare(path, expected, snapshot(page, path, false)), /images differs/);
     page('td').first().remove();
     assert.throws(() => compare(path, expected, snapshot(page, path, false)), /tables differs/);
-  }
-  if (path === 'print.html') {
+  });
+  if (path === 'print.html') control(() => {
     page('#choose-path').replaceWith('<p id="choose-path">Choose your path</p>');
     assert.throws(() => compare(path, expected, snapshot(page, path, false)), /outline differs/);
-  }
+  });
 }
 
 // These two guide-owned surfaces intentionally replace the book copy. Check
@@ -163,6 +167,7 @@ for (const path of ['index.html', '404.html']) {
   const reviewed = path === 'index.html' ? '5bd610092dbef613e7dd93eddae28a496d1fb20eb3e13c8d214c57c09d8e2466'
     : '453470bbb06c8fb1e456f50974ea768f7ebfc20276d55abfccd40b502eabc1be';
   console.log(`${path}: ${guide.outline.length} guide headings, ${outline(guide).length} legacy heading IDs, copy ${digest}`);
-  assert.equal(digest, reviewed, `${path}: review the guide copy change`);
+  // The words of a pull request are reviewed there, and here when the pin moves to them.
+  if (!engine.alone) assert.equal(digest, reviewed, `${path}: review the guide copy change`);
 }
-console.log('Current-source parity and dropped heading/prose controls passed');
+console.log(`Current-source parity${engine.alone ? '' : ' and dropped heading/prose controls'} passed`);
