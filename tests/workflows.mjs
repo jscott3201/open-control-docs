@@ -116,7 +116,7 @@ const reviewedScripts = {
   check: 'astro check && tsc --noEmit',
   lint: 'eslint .',
   build: 'npm run sources && astro build',
-  test: 'node tests/overrides.mjs && node tests/workflows.mjs && node tests/sources.mjs && node tests/pages.mjs && node tests/chapters.mjs && node tests/sections.mjs && node tests/inventory.mjs && node tests/artifact.mjs && node tests/pull-request.mjs && node tests/compatibility.mjs && npm run parity && node tests/offline.mjs && node tests/production.mjs',
+  test: 'node tests/overrides.mjs && node tests/workflows.mjs && node tests/sources.mjs && node tests/pages.mjs && node tests/chapters.mjs && node tests/sections.mjs && node tests/inventory.mjs && node tests/artifact.mjs && node tests/pull-request.mjs && node tests/compatibility.mjs && node tests/forwarding.mjs && npm run parity && node tests/offline.mjs && node tests/production.mjs',
 };
 
 /** @param {unknown} value @returns {value is Record<string, unknown>} */

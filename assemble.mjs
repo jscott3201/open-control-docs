@@ -6,8 +6,9 @@ import { load } from 'cheerio';
 import { assets, chapters, drafts } from './src/chapters.mjs';
 import { origin, section, site } from './src/guide.mjs';
 import { builder } from './src/identity.mjs';
+import { keepOldNames } from './src/moved.mjs';
 import { engine, requireCleanCheckout, requirePinned, sources } from './src/sources.mjs';
-import legacy from './tests/book-v0.11.0.json' with { type: 'json' };
+import legacy from './tests/old-book.json' with { type: 'json' };
 import { verifyProbe } from './tests/literals.mjs';
 
 export const fontLicence = '_astro/IBM-Plex-LICENSE.txt';
@@ -90,6 +91,7 @@ function assemble({ dir }) {
     if (id) {
       $('h1').attr('id', id).wrapInner('<span id="_top" tabindex="-1"></span>');
     }
+    keepOldNames($, path);
     // Old UI bookmarks land at the start of the new document, without
     // shipping the old interactive chrome or its scripts.
     if (path !== 'toc.html') {

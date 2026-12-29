@@ -29,7 +29,7 @@ The variable is there because all projects on a machine share one folder of brow
 
 Then open <http://localhost:4321/open-control-docs/>.
 
-`npm run verify` fetches the engine at its pin into `sources/engine`, checks types and style, builds the site into `dist/` and tests the result: links, headings, texts, colours, fonts, keyboard, search, print, and reading without scripts, on the start page too. It also plants mistakes in the engine's texts, which have to be refused. It takes four to five minutes.
+`npm run verify` fetches the engine at its pin into `sources/engine`, checks types and style, builds the site into `dist/` and tests the result: links, headings, texts, colours, fonts, keyboard, search, print, and reading without scripts, on the start page too, and every address of the engine's old book. It also plants mistakes in the engine's texts, which have to be refused. It takes four to five minutes.
 
 `npm run commands` follows the engine's guide: it clones the release, runs the commands of the pages and builds a small project against it. It takes about half a minute and needs a network.
 
@@ -100,6 +100,7 @@ git ls-remote https://github.com/jscott3201/open-control-engine 'refs/tags/v0.14
 | `src/mistakes.mjs` | The one place that writes a message with text of a project |
 | `src/Content.astro` | The layouts that `docs/site.json` can name |
 | `src/reference.mjs` | The engine's chapters, read from its Markdown |
+| `src/moved.mjs` | Headings of the old book that have another name now |
 | `src/declarations.mjs` | The line of an item in a source file, for a link of a chapter such as `../src/frame.rs#prepare` |
 | `assemble.mjs` | Gives each chapter its address, and copies the files that go with it |
 | `rustdoc.mjs` | The Rust reference and `build.json` |
@@ -108,7 +109,23 @@ git ls-remote https://github.com/jscott3201/open-control-engine 'refs/tags/v0.14
 
 Below `/open-control-docs/engine/`, a page keeps the path that it had in the engine's old book. Pages that forward an old address rely on that.
 
-**The old book.** Until this site replaces it, two checks compare the two. `tests/parity.mjs` compares headings, tables, code and text of every chapter with the engine's Markdown. `tests/book-v0.11.0.json` lists the addresses and headings of the book of 0.11.0, recorded with `tests/capture.mjs`, and each must still lead somewhere. To compare with the rendered book as well, run `bash scripts/docs/release-book.sh local` in `sources/engine`, and then `npm run parity -- --rendered` here.
+**The old book.** Until this site replaces it, `tests/parity.mjs` compares headings, tables, code and text of every chapter with the engine's Markdown. To compare with the rendered book as well, run `bash scripts/docs/release-book.sh local` in `sources/engine`, and then `npm run parity -- --rendered` here.
+
+**Its addresses** have to work for good, and `npm test` looks up all of them:
+
+* `tests/old-book.json` is the live book of 0.14.0: 54 addresses of pages with their headings and other names, the files with their checksums, and the links into the book from the projects' texts and release notes.
+* `tests/old-book.mjs` finds each of them on the built site. A page, a heading or a name that is gone stops the test.
+* `src/moved.mjs` is for a heading that a later text replaced. It names the old and the new one, and the site gives the new heading the old name as well.
+* `tests/forwarding.mjs` tests the pages that will stand at the old addresses and forward to this site. The engine's command `scripts/docs/forward_book.py` writes them, at the commit that the test names. That commit has to be on the engine's `development`; whoever reviews a change of it looks that up. The test compares each page with the list and follows it in a browser, with and without scripts. To look through a folder of such pages for the address that the site will have, build the site and run `node tests/forwarding.mjs <folder> <address>`.
+
+The list changes only if another version of the old book is published. Then record it again, with a checkout of that release, and one of each project whose texts can link into the book:
+
+```sh
+bash scripts/docs/release-book.sh local   # in the checkout of the engine's release
+node tests/capture.mjs <that checkout> <engine> <library> <ontology>
+```
+
+It reads the live pages, compares them with the build and prints each difference. Where they differ, the live book counts. The file `.nojekyll` always differs, because GitHub does not serve it.
 
 **Theme and fonts.** `src/theme/theme.css` is a copy. Its header names the commit and lists what differs, and a colour changes at the master first. `src/guide.css` has only the layout and takes every colour from the theme. The fonts are IBM's own split files from the folder `fonts/split/woff2/` of its packages, and their `unicode-range` values come from the stylesheets in the same folder. To update a family, replace all its files from one release, then `LICENSE.txt`, the ranges, `SHA256SUMS` and the versions in [the notices](THIRD-PARTY-NOTICES.md). Copy the files: IBM's packages run a telemetry program when npm installs them.
 
