@@ -7,8 +7,9 @@
 // Then come copies that are each wrong in one place, as the proof that the comparison sees it.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { readYaml } from '../src/yaml.mjs';
 
@@ -30,6 +31,10 @@ const reviewed = {
     workflow_call: {
       inputs: {
         section: { description: 'The name of the section, such as engine', type: 'string', required: true },
+        ref: {
+          description: 'What to build when a schedule or a dispatch has to name it, a branch or a commit of 40 characters. The default is the commit of the event',
+          type: 'string', default: '',
+        },
         pinned: {
           description: 'Take the texts at the pin instead of those of the caller. Only for the check of this repository itself',
           type: 'boolean', default: false,
@@ -43,10 +48,11 @@ const reviewed = {
       name: 'build and test the section', 'runs-on': 'ubuntu-24.04', 'timeout-minutes': 20, 'cache-mode': 'none',
       steps: [
         {
-          name: 'Refuse a call that lends rights to a pull request or does not test it',
+          name: 'Refuse a call that lends rights to a pull request or does not test it', id: 'call',
           env: {
             EVENT: '${{ github.event_name }}', PINNED: '${{ inputs.pinned }}',
             CALLER: '${{ github.repository }}', SITE: '${{ job.workflow_repository }}',
+            REF: '${{ inputs.ref }}', OWN_REF: '${{ github.ref }}', OWN_COMMIT: '${{ github.sha }}', LC_ALL: 'C',
           },
           // Below, the shell runs this with calls of every kind.
           run: `case "$EVENT" in
@@ -56,11 +62,34 @@ esac
 if test "$PINNED" != false && test "$CALLER" != "$SITE"; then
   echo "The input pinned is only for $SITE. Without it, the texts of $CALLER are tested"; exit 1
 fi
+if test "$PINNED" != false && test -n "$REF"; then
+  echo "The inputs pinned and ref exclude each other: with pinned, the texts are those at the pin"; exit 1
+fi
+commit='^[0-9a-f]{40}$'
+branch='^[A-Za-z0-9][A-Za-z0-9_-]*([./][A-Za-z0-9][A-Za-z0-9_-]*)*$'
+# Nothing in a refusal can be a command for the runner, which looks for ##[ anywhere in a line.
+shown=\${REF//[^A-Za-z0-9._\\/-]/?}
+shown=\${shown:0:100}
+if test -z "$REF" || test "$REF" = "$OWN_REF"; then
+  chosen=
+elif test "$REF" = "$OWN_COMMIT"; then
+  chosen=$REF
+elif test "$EVENT" = pull_request || test "$EVENT" = push; then
+  printf 'The section of a %s is built from its own commit, not from the ref %s\\n' "$EVENT" "$shown"; exit 1
+elif [[ $REF =~ $commit ]]; then
+  chosen=$REF
+elif [[ $REF =~ $branch && $REF != refs/* ]]; then
+  chosen=refs/heads/$REF
+else
+  printf 'The input ref has to be the name of a branch, such as main, or a commit of 40 characters, not %s\\n' "$shown"; exit 1
+fi
+echo "ref=$chosen" >> "$GITHUB_OUTPUT"
 `,
         },
         {
           name: 'Check out the project', if: '${{ !inputs.pinned }}', uses: actions.checkout[0],
-          with: { path: 'project', 'persist-credentials': false },
+          // The first step has decided it. Nothing means the commit of the event.
+          with: { ref: '${{ steps.call.outputs.ref }}', path: 'project', 'persist-credentials': false },
         },
         {
           // `job` names the repository and the commit of section.yml. `github` would name those of the caller,
@@ -258,6 +287,14 @@ refuse(text, mistakesInSection, [
   ['the site at the commit of the caller', 'job.workflow_sha', 'github.workflow_sha', /steps\.2\.with\.ref/],
   ['the site of another repository', 'repository: ${{ job.workflow_repository }}', 'repository: attacker/open-control-docs', /steps\.2\.with\.repository/],
   ['the site of the caller', 'repository: ${{ job.workflow_repository }}', 'repository: ${{ github.repository }}', /steps\.2\.with\.repository/],
+  // The project comes from what the first step has checked.
+  ['a ref that nobody checked', 'ref: ${{ steps.call.outputs.ref }}', 'ref: ${{ inputs.ref }}', /^jobs\.section\.steps\.1\.with\.ref: "\$\{\{ inputs\.ref \}\}"$/],
+  ['a ref that has no effect', '          ref: ${{ steps.call.outputs.ref }}\n', '', /^jobs\.section\.steps\.1\.with\.ref: missing$/],
+  ['a ref by itself', "default: ''", 'default: main', /inputs\.ref\.default: "main"$/],
+  ['a ref of any form', "branch='^[A-Za-z0-9]", "branch='^.*|[A-Za-z0-9]", /steps\.0\.run/],
+  ['a refusal that shows the ref as it is', '"$EVENT" "$shown"', '"$EVENT" "$REF"', /steps\.0\.run/],
+  ['a ref in the shell', 'test -z "$REF"', 'test -z "${{ inputs.ref }}"', /steps\.0\.run/],
+  ['a pull request with the ref of something else', 'test "$EVENT" = pull_request ||', 'false ||', /steps\.0\.run/],
   // A check that is green and tested nothing.
   ['no refusal of an event', '      - name: Refuse', '      - if: false\n        name: Refuse', /steps\.0\.if: false$/],
   ['no build', '      - name: Build and test the section\n', '      - name: Build and test the section\n        if: false\n', /steps\.7\.if: false$/],
@@ -395,6 +432,18 @@ refuse(scripts, mistakesInScripts, [
 
 // The first step, as the shell of a runner runs it.
 const [site, other] = ['owner/site', 'owner/project'];
+const output = join(mkdtempSync(join(tmpdir(), 'section-call-')), 'output');
+/** What the step says and hands to the checkout. @param {Record<string, string>} env */
+function decide(env) {
+  writeFileSync(output, '');
+  const { status, stdout } = spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', reviewed.jobs.section.steps[0].run ?? ''],
+    { env: { PATH: process.env.PATH, LC_ALL: 'C', SITE: site, GITHUB_OUTPUT: output, ...env }, encoding: 'utf8' });
+  return { status, stdout, ref: readFileSync(output, 'utf8') };
+}
+/** What a runner reads as a command, at the start of a line or, in the older form, anywhere in it. With a character
+ * such as é or a tab, the quoting of the shell (%q) would leave the older form as it is. */
+const runnerCommands = ['::error::x', 'x\n::set-output name=ref::x', '##[group]x', 'é##[stop-commands]abcdefgh', '\t##[error]forged%0A::error::x', 'x\u0001##[endgroup]'];
+const [ownRef, ownCommit, anyCommit] = ['refs/pull/7/merge', 'b'.repeat(40), 'c0'.repeat(20)];
 /** @type {[event: string, pinned: string, caller: string, status: number][]} */
 const calls = [
   ...['pull_request', 'push', 'schedule', 'workflow_dispatch'].map(name => /** @type {[string, string, string, number]} */ ([name, 'false', other, 0])),
@@ -402,10 +451,44 @@ const calls = [
   ['pull_request', 'true', site, 0], ['pull_request', 'false', site, 0],
   ['pull_request', 'true', other, 1], ['pull_request', '', other, 1], ['pull_request', 'true', '', 1], ['pull_request_target', 'true', site, 1],
 ];
-for (const [EVENT, PINNED, CALLER, status] of calls) {
-  const said = spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', reviewed.jobs.section.steps[0].run ?? ''],
-    { env: { PATH: process.env.PATH, EVENT, PINNED, CALLER, SITE: site }, encoding: 'utf8' });
-  assert.equal(said.status, status, `${EVENT} ${PINNED} ${CALLER}`);
-  assert.equal(said.stdout.split('\n').length, status + 1, 'A refusal says why, in one line');
+for (const [EVENT, PINNED, CALLER, expected] of calls) {
+  const { status, stdout, ref } = decide({ EVENT, PINNED, CALLER, REF: '', OWN_REF: ownRef, OWN_COMMIT: ownCommit });
+  assert.equal(status, expected, `${EVENT} ${PINNED} ${CALLER}`);
+  assert.equal(stdout.split('\n').length, status + 1, 'A refusal says why, in one line');
+  assert.equal(ref, status ? '' : 'ref=\n', 'Without a ref, the checkout takes the commit of the event');
 }
-console.log(`The first step of section.yml decided ${calls.length} calls`);
+
+/** The ref of a call, and what the checkout gets for it. Without the last one, the call is refused.
+ * @type {[event: string, ref: string, chosen?: string][]} */
+const refs = [
+  // What the event has itself is right for every event.
+  ...['pull_request', 'push', 'schedule', 'workflow_dispatch'].flatMap(name => /** @type {[string, string, string][]} */ ([[name, ownRef, ''], [name, ownCommit, ownCommit]])),
+  // A pull request and a push cannot name something else.
+  ...['pull_request', 'push'].flatMap(name => ['main', anyCommit, 'refs/pull/8/merge', '$(exit 0)', ...runnerCommands].map(ref => /** @type {[string, string]} */ ([name, ref]))),
+  ...['schedule', 'workflow_dispatch'].flatMap(name => /** @type {[string, string, string?][]} */ ([
+    ...['development', 'main', 'site/v0.14.0', 'a_b-c/D.1'].map(ref => [name, ref, `refs/heads/${ref}`]),
+    [name, anyCommit, anyCommit],
+    // A short commit and a tag have the form of a branch. Then the checkout looks for that branch and finds none.
+    [name, 'c0c0c0c', 'refs/heads/c0c0c0c'], [name, 'v0.14.0', 'refs/heads/v0.14.0'],
+    // Only 40 characters of 0-9 and a-f are a commit.
+    ...['C0'.repeat(20), 'c'.repeat(39), 'c'.repeat(41)].map(ref => [name, ref, `refs/heads/${ref}`]),
+    // The full name of a ref, a pull request, and what Git reads in another way than as a name.
+    ...['refs/heads/main', 'refs/tags/v0.14.0', 'refs/pull/8/merge', 'main~1', 'main^', 'main:x', '@', 'main@{1}', '+main', '*', 'ma?n'].map(ref => [name, ref]),
+    // What Git refuses as the name of a branch.
+    ...['-main', '--upload-pack=x', '/main', 'main/', 'a//b', 'a..b', '../x', '.x', 'a/.b', 'main.', 'a\\b'].map(ref => [name, ref]),
+    // What a shell, or the file with the outputs of a step, would read as more than one value.
+    ...['main x', ' main', 'main ', '$(exit 0)', '`exit 0`', '$HOME', 'main;exit', 'main&&x', '"main"', "'main'", 'main\nref=x', 'main\n', '\nmain', `${anyCommit}\nmain`, 'main\r', 'main\tx'].map(ref => [name, ref]),
+    // What a runner would read as a command, letters that look like others, and a long one.
+    ...[...runnerCommands, '~'.repeat(5000), 'm\u0430in', '\ufeffmain', 'maïn'].map(ref => [name, ref]),
+  ])),
+];
+for (const [EVENT, REF, chosen] of refs) {
+  const { status, stdout, ref } = decide({ EVENT, PINNED: 'false', CALLER: other, REF, OWN_REF: ownRef, OWN_COMMIT: ownCommit });
+  const at = `${EVENT} with the ref ${JSON.stringify(REF)}`;
+  assert.equal(status, chosen === undefined ? 1 : 0, `${at}: ${stdout}`);
+  assert.equal(ref, chosen === undefined ? '' : `ref=${chosen}\n`, at);
+  if (chosen === undefined) assert.match(stdout, /^The (?:section of a \w+ is built from its own commit|input ref has to be the name of a branch)[ ,\w]*[ ,\w./?-]{0,120}\n$/, `${at}: a refusal says why, in one line and with no character that could make a command`);
+}
+assert.equal(decide({ EVENT: 'schedule', PINNED: 'true', CALLER: site, REF: 'main', OWN_REF: ownRef, OWN_COMMIT: ownCommit }).status, 1, 'pinned with a ref');
+rmSync(dirname(output), { recursive: true });
+console.log(`The first step of section.yml decided ${calls.length} calls and ${refs.length} refs`);
