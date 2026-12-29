@@ -15,6 +15,8 @@ const citations = new Map([
 
 // The roadmap chapter names the published book by its old address, which will forward to this site.
 export const book = `${origin}/open-control-engine/`;
+/** The library's book is live on the same host. Only the start page leads there, until the library has a section. */
+export const libraryBook = `${origin}/open-control-library/`;
 const citesBook = ['docs/status-and-roadmap.html', 'print.html'];
 
 /** @param {string} file The page's path in the site. @param {URL} url @param {string} [citation] */
@@ -23,6 +25,7 @@ export function checkExternal(file, url, citation) {
   if (url.href.startsWith(book)) {
     assert(url.href === book && citesBook.includes(file.slice(section.length)), `Link to the old book from ${file}: ${url.href}`);
   }
+  if (url.href.startsWith(libraryBook)) assert(url.href === libraryBook && ['', 'index.html'].includes(file), `Link to the library's book from ${file}: ${url.href}`);
   if (citation) {
     assert([citation, 'print.html'].includes(file.slice(section.length)), `Misplaced citation: ${file}`);
     assert(citations.get(citation)?.some(ref => url.href === `${repository}/blob/${ref}`),

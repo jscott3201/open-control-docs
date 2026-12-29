@@ -1,10 +1,44 @@
 ---
 title: Open Control documentation
-description: The documentation of Open Control Engine, in one place with the library and the ontology to come.
+description: Three open-source projects for building controls. An engine runs control sequences, a library has fault detection rules for it, and an ontology names their points.
 template: splash
-pagefind: false
 ---
-import { base, version } from '../../guide.mjs';
+import Versions from '../../Versions.astro';
+import { base, guide } from '../../guide.mjs';
+import { projects, versionTable } from '../../releases.mjs';
+import { sections } from '../../sections.mjs';
 
-<a href={base}>Open Control Engine {version}</a> runs and tests building control
-sequences, from the terminal or inside a Rust host.
+<div class="welcome all">
+
+Open Control is three open-source projects for building controls. The engine runs control sequences. The library has fault detection rules that run on the engine, and two Guideline 36-2018 reference routines. The ontology names points that such rules read.
+
+## Where to begin
+
+<div class="paths">
+  <a href={base}>
+    <span class="label">Engine</span>
+    <h3>Run a sequence <span aria-hidden="true">→</span></h3>
+    <p>For developers who run control sequences inside a Rust application, and for engineers who test them from the command line. Your application supplies the time and the readings, and decides what to do with the outputs.</p>
+    <p>Begin with the guide. Its first example is an economizer.</p>
+  </a>
+  <a href={projects.library.live.href}>
+    <span class="label">Library</span>
+    <h3>Check for a fault <span aria-hidden="true">→</span></h3>
+    <p>For engineers who look for faults in heating, ventilation and cooling equipment. Each rule has a card that says what its signals mean, and test cases to replay.</p>
+    <p>Begin with its book, which is not on this site yet. The first example needs no installation.</p>
+  </a>
+  <a href={projects.ontology.live.href}>
+    <span class="label">Ontology</span>
+    <h3>Name a point <span aria-hidden="true">→</span></h3>
+    <p>For people who map the points of a building to a rule. It adds classes to the Brick vocabulary that Brick does not define, such as the largest damper opening across all zones that an air handler serves.</p>
+    <p>Begin with its repository. It has no pages on this site yet.</p>
+  </a>
+</div>
+
+## Versions
+
+For each project, the table gives the version that this documentation goes with, if one is pinned. The library's release names the engine and the ontology that it was made with.
+
+<Versions rows={versionTable(guide.projects, sections)} />
+
+</div>

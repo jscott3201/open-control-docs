@@ -10,7 +10,7 @@ const looks = /** @type {const} */ ([
   { name: 'dark', colorScheme: 'dark', contrast: 'no-preference', floor: 4.5 },
   { name: 'high contrast', colorScheme: 'light', contrast: 'more', floor: 7 },
 ]);
-// The site's root, the start page, commands, a chapter with tables, a historical note, the Quickstart, an error.
+// The start page of the site, that of the engine, commands, a chapter with tables, a historical note, the Quickstart, an error.
 const pages = [site, base, `${base}start/install/`, `${book}architecture.html`, `${book}design/replay.html`,
   `${base}quickstart.html`, `${site}404.html`];
 const kinds = ['link', 'body text', 'muted text', 'selected page', 'note', 'code', 'button', 'banner', 'figure', 'search'];
@@ -105,7 +105,7 @@ function read({ scope = 'body', paper = false, ring = false }) {
       const color = e instanceof SVGElement ? style.fill : style.color;
       const kind = e.closest('dialog') ? 'search'
         : e.closest('.sidebar [aria-current=page]') ? 'selected page'
-        : e.closest('.starlight-aside, .history') ? 'note'
+        : e.closest('.starlight-aside, .history, .differs') ? 'note'
         : e.closest('.sl-banner') ? 'banner'
         : e.closest('figure svg') ? 'figure'
         : e.closest('button, select, .start') ? 'button'
@@ -145,6 +145,14 @@ async function addSamples(page) {
     document.querySelector('main')?.insertAdjacentHTML('afterbegin',
       `<div class="sl-banner" ${attribute}>Banner <a href="#_top">link</a></div>`);
   });
+}
+
+// The library names the version of the engine that is here, so the start page has no warning today. Put the
+// table of the fixture, which has one, behind the real table.
+/** @param {import('playwright').Page} page @param {string} table */
+async function addWarning(page, table) {
+  await page.locator('.versions').evaluate((real, html) => real.insertAdjacentHTML('afterend', html), table);
+  assert(await page.locator('.versions .differs strong').isVisible());
 }
 
 /** @param {import('playwright').Page} page @param {string} path */
@@ -198,16 +206,17 @@ async function barRings(page, local) {
   return rings;
 }
 
-/** @param {import('playwright').Page} page @param {(typeof looks)[number]} look @param {string} local */
-async function contrast(page, look, local) {
+/** @param {import('playwright').Page} page @param {(typeof looks)[number]} look @param {string} local @param {string} warning */
+async function contrast(page, look, local, warning) {
   /** @type {Reading[]} */
   const readings = [];
   for (const path of pages) {
     await page.goto(local + path);
     assert.equal(await page.locator('html').getAttribute('data-theme'), look.colorScheme);
     if (path === `${base}start/install/`) await addSamples(page);
+    if (path === site) await addWarning(page, warning);
     readings.push(...await page.evaluate(read, {}));
-    if (path === base) {
+    if ([site, base].includes(path)) {
       await page.locator('.paths a').first().hover();
       readings.push(...await page.evaluate(read, { scope: '.paths a:hover' }));
     }
@@ -220,13 +229,13 @@ async function contrast(page, look, local) {
   return readings;
 }
 
-/** @param {import('playwright').Browser} browser @param {string} local @param {string|undefined} screens @param {string[]} problems */
-async function contrastTable(browser, local, screens, problems) {
+/** @param {import('playwright').Browser} browser @param {string} local @param {string|undefined} screens @param {string} warning @param {string[]} problems */
+async function contrastTable(browser, local, screens, warning, problems) {
   for (const look of looks) {
     const { name, floor, ...media } = look;
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, ...media });
     const page = await context.newPage();
-    const readings = await contrast(page, look, local);
+    const readings = await contrast(page, look, local, warning);
     problems.push(...below(readings.filter(r => r.kind !== 'focus ring'), floor).map(p => `${name}: ${p}`));
     problems.push(...below(readings.filter(r => r.kind === 'focus ring'), 3).map(p => `${name}: ${p}`));
     for (const kind of [...kinds, 'focus ring']) {
@@ -408,13 +417,14 @@ async function signs(browser, local, problems) {
   console.log(`Signs: ${items.length} pairs of a sign and a cut on ${files.length} pages, no request off the site`);
 }
 
-/** @param {import('playwright').Browser} browser @param {string} local @param {string|undefined} screens */
-export async function themeChecks(browser, local, screens) {
+/** `warning` is a table of versions whose library names another engine.
+ * @param {import('playwright').Browser} browser @param {string} local @param {string|undefined} screens @param {string} warning */
+export async function themeChecks(browser, local, screens, warning) {
   /** @type {string[]} */
   const problems = [];
   fontFiles();
   await contrastControls(browser, local);
-  await contrastTable(browser, local, screens, problems);
+  await contrastTable(browser, local, screens, warning, problems);
   await paper(browser, local, screens, problems);
   await forcedColours(browser, local);
   await signs(browser, local, problems);

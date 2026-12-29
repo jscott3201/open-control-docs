@@ -10,7 +10,7 @@ import pins from '../pins.json' with { type: 'json' };
 import { differences, listing } from '../differences.mjs';
 import { fetchSource } from '../fetch-sources.mjs';
 import { git, gitOutside, toolEnvironment } from '../src/processes.mjs';
-import { checkPin, projectOf, requireCleanCheckout, requirePinned } from '../src/sources.mjs';
+import { checkPin, projectOf, readPins, requireCleanCheckout, requirePinned } from '../src/sources.mjs';
 
 const scratch = mkdtempSync(join(tmpdir(), 'site-sources-'));
 
@@ -348,6 +348,19 @@ try {
   assert.throws(() => checkPin('other', { ...pin, texts: later }), /pins\.json: the texts of other cannot be corrected without a new release$/);
   assert.throws(() => checkPin('engine', { ...pin, ...{ trial: later } }), /engine has an unknown field trial$/);
 
+  const pinFile = join(scratch, 'pins.json');
+  for (const [text, message] of /** @type {[string, RegExp][]} */ ([
+    ['{ "engine": ', /JSON/], ['', /JSON/], ['{ x\n::error::y', /^\S+pins\.json: [^\n]*JSON/],
+    ['[]', /has to be an object with an entry for each project$/], ['null', /has to be an object/], ['"engine"', /has to be an object/],
+    [JSON.stringify({ engine: 'x'.repeat(10_000) }), /has 10013 bytes\. At most 10000 are possible$/],
+  ])) {
+    writeFileSync(pinFile, text);
+    assert.throws(() => readPins(pinFile), error => error instanceof Error && error.message.startsWith(pinFile) && message.test(error.message) && !error.message.includes('\n'), text.slice(0, 40));
+  }
+  writeFileSync(pinFile, JSON.stringify({ engine: pin }));
+  assert.deepEqual(readPins(pinFile), { engine: pin });
+  console.log('A damaged or oversized pins.json refused, with its name');
+
   /** What the build takes, with these variables. @param {Record<string, string>} variables */
   const taken = variables => execFileSync(process.execPath, ['--input-type=module', '--eval', "const { engine } = await import('./src/sources.mjs'); console.log(engine.checkout, engine.trial)"],
     { env: { ...toolEnvironment(), CI: '', ...variables }, encoding: 'utf8', stdio: 'pipe' }).trim();
@@ -359,7 +372,8 @@ try {
   console.log('A trial takes a full commit, and none in CI');
   /** What a page says of its version, with these variables. @param {Record<string, string>} [variables] @param {string} [change] */
   const said = (variables, change = 'edition') => JSON.parse(execFileSync(process.execPath, ['--input-type=module', '--eval',
-    `const { edition, statements } = await import('./src/identity.mjs'); console.log(JSON.stringify(statements(${change})))`],
+    `const { documented, edition, statements } = await import('./src/identity.mjs');
+    const say = (of, editing) => [...statements(of, editing), documented(editing)]; console.log(JSON.stringify(say(${change})))`],
   { env: { ...toolEnvironment(), CI: '', ...variables }, encoding: 'utf8', stdio: 'pipe' }));
   const own = git('.', 'rev-parse', 'HEAD').slice(0, 8);
   assert.equal(said().at(-1), `Documentation: not released · ${own}`);

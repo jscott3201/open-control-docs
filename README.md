@@ -8,7 +8,7 @@ The documentation site of three projects:
 | [Open Control Library](https://github.com/jscott3201/open-control-library) | Fault detection rules that run on the engine | [Book](https://jscott3201.github.io/open-control-library/) |
 | [Open Control Ontology](https://github.com/jscott3201/open-control-ontology) | The names and relations that both use for equipment and points | [Repository](https://github.com/jscott3201/open-control-ontology) |
 
-**Status:** in preparation. The site is not public yet, and the links above are the current documentation. The engine's section comes first, then the library and the ontology.
+**Status:** in preparation. The site is not public yet, and the links above are the current documentation. The engine's section comes first, then the library and the ontology. The start page leads to the engine's section on this site, and to the links above for the other two.
 
 ## Where things live
 
@@ -27,7 +27,7 @@ npm run preview
 
 Then open <http://localhost:4321/open-control-docs/>.
 
-`npm run verify` fetches the engine at its pin into `sources/engine`, checks types and style, builds the site into `dist/` and tests the result: links, headings, texts, colours, fonts, keyboard, search, print, and reading without scripts. It takes about two minutes.
+`npm run verify` fetches the engine at its pin into `sources/engine`, checks types and style, builds the site into `dist/` and tests the result: links, headings, texts, colours, fonts, keyboard, search, print, and reading without scripts, on the start page too. It takes about two minutes.
 
 `npm run commands` follows the engine's guide: it clones the release, runs the commands of the pages and builds a small project against it. It takes about half a minute and needs a network.
 
@@ -61,6 +61,7 @@ git ls-remote https://github.com/jscott3201/open-control-engine 'refs/tags/v0.14
 
    | File | What it repeats |
    | -- | -- |
+   | `src/content/docs/index.mdx` | What the start page says about each project. The table of versions below it is made from the pins. |
    | `src/cited.mjs` | The version, the one before it, and the library's content id |
    | `src/reference.mjs` | The sentences around the example of "Embed the engine", and their links, from the engine's `scripts/docs/stage.py` |
    | `tests/commands.mjs` | The commands of the guide, which `npm run commands` runs |
@@ -76,7 +77,9 @@ git ls-remote https://github.com/jscott3201/open-control-engine 'refs/tags/v0.14
 | `fetch-sources.mjs`, `src/sources.mjs` | Fetch the pinned commit and check it. Only `src/sources.mjs` knows where it is. |
 | `differences.mjs` | `npm run differences`: the corrected texts of a release, and what `development` does not have of them |
 | `src/processes.mjs` | Every call of Git, and the variables that the engine's Python and Cargo get. If a build on your machine needs one more, add its name there. |
-| `src/guide.mjs`, `src/identity.mjs` | Addresses, left column, version |
+| `src/guide.mjs`, `src/identity.mjs` | Addresses, left column and version of the engine's section |
+| `src/sections.mjs`, `src/columns.mjs`, `src/section.ts` | The list of the sections, and what a page gets from its section: the left column, the name in the header, the version and the links at its end |
+| `src/content/docs/index.mdx`, `src/releases.mjs`, `src/Versions.astro` | The start page and its table of versions |
 | `src/list.mjs`, `src/names.mjs`, `src/pages.mjs` | A project's own pages: its `docs/site.json`, the names in them, and their way into the site |
 | `src/check.mjs`, `src/markup.mjs` | The check of each page in the middle of Astro's rendering, and what HTML a page can have. Everything that is not on the lists is refused. |
 | `src/mistakes.mjs` | The one place that writes a message with text of a project |

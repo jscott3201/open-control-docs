@@ -8,8 +8,10 @@ import { chromium } from 'playwright';
 import { AxeBuilder } from '@axe-core/playwright';
 import { base, book, origin, section, sidebar, revision, site } from '../src/guide.mjs';
 import { address, checkExternal } from './links.mjs';
+import { otherEngine } from './fixture.mjs';
 import { themeChecks } from './theme.mjs';
-import { printed } from './versions.mjs';
+import { checkFirst, narrowing, searchControls } from './search.mjs';
+import { printed, printedOutside } from './versions.mjs';
 import { assets } from '../src/chapters.mjs';
 import legacy from './book-v0.11.0.json' with { type: 'json' };
 
@@ -23,6 +25,7 @@ for (const file of readdirSync(`dist/${section}api/oce_api`)) {
 const missingPaths = [`${site}absent/`, `${base}nested/absent/`];
 const screenshots = process.env.DOCS_SCREENSHOTS;
 if (screenshots) await mkdir(screenshots, { recursive: true });
+const warning = await otherEngine();
 const server = await preview({ server: { host: '127.0.0.1', port: 46371 } });
 const local = `http://127.0.0.1:${server.port}`;
 const external = new Set();
@@ -105,7 +108,7 @@ async function sweepPages(browser, width, theme) {
       const chapter = page.getByRole('link', { name: 'engineering book' });
       assert.equal(await chapter.getAttribute('href'), `${book}architecture.html`);
     }
-    assert((await page.locator('body').textContent())?.includes(revision));
+    if (path.startsWith(base) && !missing) assert((await page.locator('body').textContent())?.includes(revision));
     const overflow = await page.evaluate(async () => {
       await document.fonts.ready;
       return document.documentElement.scrollWidth > innerWidth;
@@ -149,6 +152,21 @@ async function sweep(browser) {
 /** @param {import('playwright').Browser} browser */
 async function journeys(browser) {
   const page = await browser.newPage();
+  await page.goto(local + site);
+  await page.keyboard.press('Tab');
+  assert.equal(await page.locator(':focus').getAttribute('href'), '#_top');
+  await page.keyboard.press('Enter');
+  // Every link of the start page in its order, from the keyboard alone, and then into the engine's section.
+  const links = await page.locator('main a[href]').evaluateAll(nodes => nodes.map(node => /** @type {HTMLAnchorElement} */ (node).href));
+  assert(links.length > 8, `Only ${links.length} links on the start page`);
+  for (const href of links) {
+    await page.keyboard.press('Tab');
+    assert.equal(await page.locator(':focus').evaluate(node => /** @type {HTMLAnchorElement} */ (node).href), href);
+  }
+  await page.locator('main .paths a').first().press('Enter');
+  await page.waitForURL(local + base);
+  await page.getByRole('link', { name: 'All projects' }).press('Enter');
+  await page.waitForURL(local + site);
   await page.goto(local + base);
   await page.keyboard.press('Tab');
   assert.equal(await page.locator(':focus').getAttribute('href'), '#_top');
@@ -157,7 +175,7 @@ async function journeys(browser) {
   await page.keyboard.press('Enter');
   await page.waitForURL(`${local}${base}start/install/`);
   await page.locator('button[data-open-modal]').press('Enter');
-  await page.locator('dialog input').fill('hysteresis');
+  await page.locator('dialog input[type=text]').fill('hysteresis');
   await page.locator(`dialog a[href*="/start/sequence/"]`).first().press('Enter');
   await page.waitForURL(/\/start\/sequence\//);
   await page.reload();
@@ -176,19 +194,23 @@ async function journeys(browser) {
   await page.reload();
   assert(await page.locator('.history').isVisible());
   for (const [query, expected] of [['test an economizer', 'start/sequence/'], ['architecture', 'docs/architecture.html']]) {
-    await page.goto(local + base);
-    await page.locator('button[data-open-modal]').press('Enter');
-    await page.locator('dialog input').fill(query);
-    const first = page.locator('dialog .pagefind-ui__result-link').first();
-    const href = await first.getAttribute('href');
-    assert.equal(new URL(href ?? '', local).pathname, base + expected, query);
+    await checkFirst(page, local + base, query, base + expected);
     assert.equal(await page.locator('dialog a[href*="/docs/design/"]').count(), 0);
-    await first.press('Enter');
+    await page.locator('dialog .pagefind-ui__result-link').first().press('Enter');
     await page.waitForURL(url => url.pathname === base + expected);
   }
   console.log('Legacy search, archive journey, task and architecture ranking passed');
   const plain = await browser.newPage({ javaScriptEnabled: false, viewport: { width: 360, height: 800 } });
-  await plain.goto(local + base);
+  await plain.goto(local + site);
+  // Without scripts too, a phone shows the table with every cell inside the window.
+  assert.equal(await plain.getByRole('row').count(), 4);
+  assert.equal(await plain.getByRole('rowheader', { name: 'Open Control Library' }).count(), 1);
+  for (const cell of await plain.locator('.versions tbody :is(th, td)').all()) {
+    const box = await cell.boundingBox();
+    assert(box && box.x >= 0 && box.x + box.width <= 360 && box.width > 200, `A cell of the table of versions: ${JSON.stringify(box)}`);
+  }
+  await plain.getByRole('link', { name: 'Run a sequence' }).click();
+  await plain.waitForURL(local + base);
   await plain.getByText('Start from source').click();
   await plain.locator('main').getByText('test an economizer', { exact: true }).first().click();
   assert((await plain.locator('main').innerText()).includes('cool_outside_air'));
@@ -228,27 +250,30 @@ async function journeys(browser) {
 /** @param {import('playwright').Browser} browser */
 async function printIdentity(browser) {
   const page = await browser.newPage();
-  for (const path of [`${base}print.html`, `${book}architecture.html`]) {
+  for (const path of [site, `${base}print.html`, `${book}architecture.html`]) {
     await page.goto(local + path);
     const notice = page.locator('main .print-identity');
     assert(await notice.isHidden(), path);
     await page.emulateMedia({ media: 'print' });
     assert(await notice.isVisible(), path);
-    assert.equal(await notice.innerText(), printed);
+    assert.equal(await notice.innerText(), path === site ? printedOutside : printed);
     assert(await page.locator('main h1').isVisible());
-    if (screenshots) await page.screenshot({ path: `${screenshots}/${path.split('/').at(-1)}-print.png` });
+    if (path === site) assert(await page.getByRole('table').isVisible());
+    if (screenshots) await page.screenshot({ path: `${screenshots}/${path.split('/').at(-1) || 'home'}-print.png` });
     await page.emulateMedia({ media: 'screen' });
   }
   await page.close();
-  console.log('Print identity visible on the combined reference and individual chapter');
+  console.log('Print identity visible on the start page, the combined reference and an individual chapter');
 }
 
 try {
   const browser = await chromium.launch();
   try {
-    await themeChecks(browser, local, screenshots);
+    await themeChecks(browser, local, screenshots, warning);
     await apiJourney(browser, local, screenshots);
     await printIdentity(browser);
+    await searchControls(browser, local);
+    await narrowing(browser, local);
     await journeys(browser);
     await sweep(browser);
     if (process.env.CHECK_EXTERNAL) {

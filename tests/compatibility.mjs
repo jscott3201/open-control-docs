@@ -9,7 +9,8 @@ import { checkProse } from './prose.mjs';
 import { checkReferenceVersion, checkVersions, label, refuseWithoutVersion } from './versions.mjs';
 import { checkManifest, markdown } from '../src/reference.mjs';
 import legacy from './book-v0.11.0.json' with { type: 'json' };
-import { address, book, checkExternal } from './links.mjs';
+import { address, book, checkExternal, libraryBook } from './links.mjs';
+import { checkStart } from './start.mjs';
 import { engine } from '../src/sources.mjs';
 import { join } from 'node:path';
 
@@ -76,7 +77,7 @@ for (const file of files) {
   }
   if (path === 'docs/host-responsibilities.html') assert($('pre code.language-rust.ignore').length);
   if (path === 'docs/product-contract.html') assert($(`a[href^="${source}"][href*="#L"]`).length);
-  if (file === 'index.html') assert.equal($(`.sl-markdown-content a[href="${base}"]`).length, 1, 'Start page');
+  if (file === 'index.html') checkStart($);
   if (path === 'index.html') assert.equal($('.edition').text(), label);
   if (path === 'explore/library/index.html') {
     const readme = readFileSync(join(engine.root, 'README.md'), 'utf8');
@@ -89,12 +90,12 @@ for (const file of files) {
   if (path === 'explore/scope/index.html') assert($('main').text().includes(`Upgrading from ${upgradeFrom}`));
 }
 
-refuseWithoutVersion(readFileSync(join('dist', section, 'explore/scope/index.html'), 'utf8'), readFileSync(join('dist', section, 'api/oce_api/index.html'), 'utf8'));
+refuseWithoutVersion(readFileSync(join('dist', section, 'explore/scope/index.html'), 'utf8'), readFileSync(join('dist', section, 'api/oce_api/index.html'), 'utf8'), readFileSync('dist/index.html', 'utf8'));
 
 /** @param {string} file @param {string} href @param {string} [citation] */
 function destination(file, href, citation) {
   const url = new URL(href, origin + site + file);
-  if (url.origin !== origin || url.href.startsWith(book)) {
+  if (url.origin !== origin || url.href.startsWith(book) || url.href.startsWith(libraryBook)) {
     if (file.startsWith(`${section}api/`)) assert(!/\/oce[-_]/.test(url.pathname), `External workspace link: ${href}`);
     return checkExternal(file, url, citation);
   }
@@ -145,7 +146,7 @@ assert.throws(() => currentAssets(assets, edited, built), /Stale asset/);
 assert.throws(() => currentAssets(assets.filter(p => p !== diagram), current, built), /Missing legacy asset/);
 for (const c of chapters) assert.equal(indexed.has(section + c.path), !c.historical, c.path);
 for (const path of ['print.html', 'quickstart.html', 'toc.html']) assert(!indexed.has(section + path));
-for (const path of ['index.html', '404.html']) assert(!indexed.has(path));
+assert(indexed.has('index.html') && !indexed.has('404.html'));
 for (const path of ['archive/index.html', 'explore/api/index.html', 'start/sequence/index.html', 'start/workflow/index.html']) assert(indexed.has(section + path));
 for (const file of drafts) assert(!files.has(section + file.replace('.md', '.html')));
 destination('index.html', origin + base + 'docs/architecture.html?from=test#the-crate-map');
@@ -155,6 +156,8 @@ assert.throws(() => destination('index.html', '/docs/architecture.html'), /Outsi
 // A page that still links to an old address would leave this site and come back.
 assert.throws(() => destination(`${section}index.html`, '/open-control-engine/docs/architecture.html'), /Link to the old book/);
 assert.throws(() => destination(`${section}index.html`, book), /Link to the old book/);
+assert.throws(() => destination(`${section}index.html`, libraryBook), /Link to the library's book/);
+assert.throws(() => destination('index.html', `${libraryBook}registry.html`), /Link to the library's book/);
 const corpus = [...chapters.map(c => c.file), ...drafts, ...assets];
 assert.throws(() => checkManifest([...corpus, 'docs/unreviewed.md']));
 assert.throws(() => checkManifest(corpus.slice(1)));

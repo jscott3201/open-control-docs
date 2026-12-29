@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { AxeBuilder } from '@axe-core/playwright';
 import { base, revision, site } from '../src/guide.mjs';
+import { results } from './search.mjs';
 
 /** @param {import('playwright').Locator} target */
 async function visibleFocus(target) {
@@ -105,7 +106,7 @@ export async function apiJourney(browser, local, screens) {
         await keys.press('Enter');
         await page.waitForURL(gateway);
       };
-      const search = page.locator('dialog input');
+      const search = page.locator('dialog input[type=text]');
       if (!early) await search.waitFor({ state: 'attached' });
       await tabTo(page, page.locator('button[data-open-modal]'), 4);
       await keys.press('Enter');
@@ -114,14 +115,15 @@ export async function apiJourney(browser, local, screens) {
         assert.equal(await search.count(), 0, 'Expected activation before Pagefind mounted');
         ui.resolve(undefined);
       }
-      await page.locator('dialog input:focus').waitFor({ timeout: 5000 });
+      await page.locator('dialog input[type=text]:focus').waitFor({ timeout: 5000 });
       await visibleFocus(search);
-      await keys.type('oce-api');
+      const [found] = await results(page, 'oce-api', () => keys.type('oce-api'));
       assert.equal(await search.inputValue(), 'oce-api');
       console.log(`${width} ${colorScheme}: first Enter ${early ? 'before' : 'after'} Pagefind mount accepted keyboard input`);
       const first = page.locator('dialog .pagefind-ui__result-link').first();
-      assert.equal(new URL(await first.getAttribute('href') ?? '', local).pathname, base + 'explore/api/');
-      await tabTo(page, first, 3);
+      assert.equal(found, base + 'explore/api/');
+      // The button that clears the search, the filter's name and its box stand in front of the first result.
+      await tabTo(page, first, 4);
       await keys.press('Enter');
       await page.waitForURL(url => url.pathname === base + 'explore/api/');
       await skip();

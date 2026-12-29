@@ -1,11 +1,12 @@
 import { join } from 'node:path';
 import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
-import { base, origin, repository, sidebar, site } from './src/guide.mjs';
+import { base, origin, repository, site } from './src/guide.mjs';
 import { engineeringFiles } from './assemble.mjs';
 import { publicApi } from './rustdoc.mjs';
 import sitemap from '@astrojs/sitemap';
 import { chapters } from './src/chapters.mjs';
+import { sidebars } from './src/sections.mjs';
 import { engine } from './src/sources.mjs';
 
 export default defineConfig({
@@ -27,7 +28,8 @@ export default defineConfig({
     social: [{ icon: 'github', label: 'GitHub', href: repository }],
     logo: { src: './src/mark.svg' },
     favicon: '/mark.svg',
-    sidebar,
+    // src/section.ts leaves only the column of its own section on a page.
+    sidebar: sidebars,
     // The engine's own pages get the same marks on headings and code as the pages here.
     markdown: { processedDirs: [join(engine.root, 'docs')] },
     // Deep Rust indentation otherwise leaves no room to wrap at phone widths.

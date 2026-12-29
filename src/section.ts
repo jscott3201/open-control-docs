@@ -1,18 +1,10 @@
 import { defineRouteMiddleware } from '@astrojs/starlight/route-data';
-import { base, label } from './guide.mjs';
+import { enter } from './columns.mjs';
+import { sectionOf } from './sections.mjs';
 
-// A page of the engine's section has the engine's name in the header, which leads to the start of
-// that section, and its title says which version it describes. Other pages keep the site's name.
+// Every page passes here before Starlight draws it. A page of a section gets that section's left column, name
+// and version. The components find the section in `locals`.
 export const onRequest = defineRouteMiddleware(({ url, locals }) => {
-  if (!url.pathname.startsWith(base)) return;
-  const name = 'Open Control Engine';
-  const route = locals.starlightRoute;
-  route.siteTitle = name;
-  route.siteTitleHref = base;
-  for (const element of route.head) {
-    if (element.tag === 'title') {
-      element.content = `${route.entry.data.title} | Open Control ${label}`;
-    }
-    if (element.attrs?.property === 'og:site_name') element.attrs.content = name;
-  }
+  locals.section = sectionOf(url.pathname);
+  enter(locals.starlightRoute, locals.section);
 });
