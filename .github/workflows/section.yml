@@ -13,6 +13,10 @@ on:
         description: The name of the section, such as engine
         type: string
         required: true
+      ref:
+        description: What to build when a schedule or a dispatch has to name it, a branch or a commit of 40 characters. The default is the commit of the event
+        type: string
+        default: ''
       pinned:
         description: Take the texts at the pin instead of those of the caller. Only for the check of this repository itself
         type: boolean
@@ -30,13 +34,20 @@ jobs:
     cache-mode: none
     steps:
       # pull_request_target and workflow_run would give the code of a pull request the rights of the branch.
-      # With `pinned`, a project would get a green check that never read its texts.
+      # With `pinned`, a project would get a green check that never read its texts. With a `ref` of something
+      # else, a pull request or a push would too. The ref is data of the caller, so it has one of two forms, and a
+      # name goes to the checkout as a branch, because the checkout would also take a tag for a plain name.
       - name: Refuse a call that lends rights to a pull request or does not test it
+        id: call
         env:
           EVENT: ${{ github.event_name }}
           PINNED: ${{ inputs.pinned }}
           CALLER: ${{ github.repository }}
           SITE: ${{ job.workflow_repository }}
+          REF: ${{ inputs.ref }}
+          OWN_REF: ${{ github.ref }}
+          OWN_COMMIT: ${{ github.sha }}
+          LC_ALL: C
         run: |
           case "$EVENT" in
             pull_request | push | schedule | workflow_dispatch) ;;
@@ -45,10 +56,30 @@ jobs:
           if test "$PINNED" != false && test "$CALLER" != "$SITE"; then
             echo "The input pinned is only for $SITE. Without it, the texts of $CALLER are tested"; exit 1
           fi
+          if test "$PINNED" != false && test -n "$REF"; then
+            echo "The inputs pinned and ref exclude each other: with pinned, the texts are those at the pin"; exit 1
+          fi
+          commit='^[0-9a-f]{40}$'
+          branch='^[A-Za-z0-9][A-Za-z0-9_-]*([./][A-Za-z0-9][A-Za-z0-9_-]*)*$'
+          if test -z "$REF" || test "$REF" = "$OWN_REF"; then
+            chosen=
+          elif test "$REF" = "$OWN_COMMIT"; then
+            chosen=$REF
+          elif test "$EVENT" = pull_request || test "$EVENT" = push; then
+            printf 'The section of a %s is built from its own commit, not from the ref %q\n' "$EVENT" "$REF"; exit 1
+          elif [[ $REF =~ $commit ]]; then
+            chosen=$REF
+          elif [[ $REF =~ $branch && $REF != refs/* ]]; then
+            chosen=refs/heads/$REF
+          else
+            printf 'The input ref has to be the name of a branch, such as main, or a commit of 40 characters, not %q\n' "$REF"; exit 1
+          fi
+          echo "ref=$chosen" >> "$GITHUB_OUTPUT"
       - name: Check out the project
         if: ${{ !inputs.pinned }}
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
+          ref: ${{ steps.call.outputs.ref }}
           path: project
           persist-credentials: false
       # `github` describes the caller. `job` names the repository and the commit that this file comes from.

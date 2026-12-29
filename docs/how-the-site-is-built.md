@@ -283,7 +283,9 @@ jobs:
 * **The commit is on `main` of this repository.** `section.mjs` checks that on a developer's machine. Nothing checks it on GitHub, where a commit of a branch or even of a fork would run too. So whoever reviews the pull request looks it up. After a merge here, that is the commit on `main` and not the last one of the branch.
 * **`permissions`** can be left out if the whole workflow has no more than `contents: read`. The called workflow cannot have more than the caller gives it, and it asks for no more.
 * **No `secrets`**, not even `secrets: inherit`.
-* **`section`** is the name of the section. The other input, `pinned`, is for this repository: `ci.yml` calls `section.yml` with it for the texts at the pin, so a change that breaks the workflow fails here first. In a project it would give a green check that never read the project's texts, so `section.yml` refuses it there, and `section.mjs` does too.
+* **`section`** is the name of the section.
+* **`ref`** is for a run that has to build something else than the commit of its event, such as a nightly run on `development` whatever the default branch is. It is the name of a branch, such as `development`, or a commit of 40 characters. A name has letters, digits, `_` and `-`, with single dots and slashes between them, and is only looked up as a branch, never as a tag. Without it, the commit of the event is built, and `github.ref` means the same. On `pull_request` and `push`, `section.yml` refuses every ref but the event's own, because the check would be green for texts that it never read. `section.mjs` on your machine does not read this input: it builds the commit that the checkout is at.
+* **`pinned`** is for this repository: `ci.yml` calls `section.yml` with it for the texts at the pin, so a change that breaks the workflow fails here first. In a project it would give a green check that never read the project's texts, so `section.yml` refuses it there, and `section.mjs` does too.
 * **No `timeout-minutes`** in this job. GitHub [does not allow it](https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations#supported-keywords-for-jobs-that-call-a-reusable-workflow) in a job that calls a workflow. `section.yml` has its own limit, 20 minutes.
 * **The one required check of the project has to wait for this job**, and to fail if it was left out by mistake.
 * **The name of the check** is that of the calling job and `build and test the section`, with a slash between them.
@@ -306,6 +308,7 @@ The trial in `ci.yml` calls the workflow from this repository, at the pin. So th
 
 * The log of the job names this repository and the called commit where it checks out the site. `job.workflow_repository` and `job.workflow_sha` are only the same as the caller's in the trial.
 * The project's checkout is the merge commit of the pull request, and `pinned` is `false` in the inputs that the log lists.
+* In a workflow that passes `ref`, the project's checkout names that branch or commit.
 * A broken link turns the check red, and with it the required check of the project.
 * A pull request from a fork works.
 * The project keeps the scripts that [the build runs](#code-that-runs-in-the-build). For the engine those are `check_integrity.py` and `stage.py` in `scripts/docs/`, `scripts/product_contract/check.py`, and `render.py` with `model.py` in `scripts/authority_claims/`.
