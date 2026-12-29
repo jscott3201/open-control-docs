@@ -2,7 +2,8 @@
   "engine": {
     "repository": "https://github.com/jscott3201/open-control-engine",
     "tag": "v0.14.0",
-    "commit": "3bb265e6109ce2aebf2f88b3f2f7aeddf20b2a81"
+    "commit": "3bb265e6109ce2aebf2f88b3f2f7aeddf20b2a81",
+    "texts": "3a886992b5f29aea022af4f29d405c6f8809db87"
   },
   "library": {
     "repository": "https://github.com/jscott3201/open-control-library",

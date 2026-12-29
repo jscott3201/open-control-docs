@@ -184,7 +184,6 @@ write(join(siteRoot, 'src/content/docs/index.md'), '---\ntitle: Home\n---\n:::no
 write(join(siteRoot, 'src/content/docs/code.md'), `---\ntitle: Code\n---\n${blocks}`);
 write(join(siteRoot, 'src/content/docs/forms.md'), ordinary(forms));
 write(join(siteRoot, 'src/content/docs/start.md'), ordinary(startPage, 'layout: start\ntemplate: splash\nhero: {}\n'));
-write(join(siteRoot, 'src/content/docs/sample/old.md'), '---\ntitle: Old\n---\nOld\n');
 /** @param {string} name */
 const component = name => fileURLToPath(new URL(`../src/${name}.astro`, import.meta.url));
 let runs = 0;
@@ -194,7 +193,7 @@ const siteConfig = pageList => ({
   root: siteRoot, cacheDir: `./cache-${++runs}/`, configFile: false, logLevel: 'error', site: guide.origin, base: guide.site, trailingSlash: 'always',
   prerenderConflictBehavior: config.prerenderConflictBehavior,
   integrations: [starlight({ title: 'Sample', pagefind: false, sidebar: sidebarOf(pageList, guide.section, 'Sample 1.2.3'), markdown: { processedDirs: [join(project.root, 'docs')] },
-    expressiveCode: { defaultProps: { wrap: true, preserveIndent: false } }, components: { Hero: component('Welcome'), MarkdownContent: component('Content') } })],
+    expressiveCode: { defaultProps: { wrap: true, preserveIndent: false } }, components: { Hero: component('Hero'), MarkdownContent: component('Content') } })],
 });
 const listPath = join(project.root, 'docs/site.json');
 
@@ -485,16 +484,16 @@ try {
   assert.throws(() => finishPage(`<p>${Array.from({ length: 3000 }, (_, i) => `<b a${i}>`).join('')}${'<p>x'.repeat(6000)}`, guide.site), /more than 500000 elements/);
   /** Load the pages without Astro. @param {string} processor @param {(text: string, fileURL: URL) => [text: string, fileURL: URL]} [render] What gets rendered in place of the page. */
   const loadPages = async (processor, render) => {
-    const store = new Map([['index', {}], ['sample', {}], ['sample/old', {}], ['samples', {}]]);
+    const store = new Map([['index', { id: 'index' }], ['samples', { id: 'samples' }]]);
     /** @type {{ mdastPlugins: import('satteri').MdastPluginInput[], hastPlugins: import('satteri').HastPluginInput[] }} */
     const options = { mdastPlugins: [], hastPlugins: [] };
-    const context = { config: { root: new URL(`file://${scratch}/`), markdown: { processor: { name: processor, options } } }, store: { keys: () => [...store.keys()], delete: store.delete.bind(store), set: assert.fail },
+    const context = { config: { root: new URL(`file://${scratch}/`), markdown: { processor: { name: processor, options } } }, store: { values: () => [...store.values()], set: assert.fail },
       parseData: assert.fail, renderMarkdown: async (/** @type {string} */ source, /** @type {{ fileURL: URL }} */ file) => {
         const [text, fileURL] = render?.(source, file.fileURL) ?? [];
         return { html: text ? (await markdownToHtml(text, { ...options, fileURL })).html : '<script>x</script>', metadata: {} };
       } };
     await assert.rejects(projectPages({ name: 'none', load: async () => {} }, guide).load(/** @type {any} */ (context)), error => {
-      assert.deepEqual([...store.keys()], ['index', 'samples'], 'The pages of the list replace those of the section and no others');
+      assert.deepEqual([...store.keys()], ['index', 'samples'], 'The pages of this repository stay');
       assert.deepEqual(options, { mdastPlugins: [], hastPlugins: [] }, 'The check stays in the processor');
       throw error;
     });
@@ -590,13 +589,26 @@ sample: docs/guide/named.md:7: the Rust reference has no page oce_api/struct.Mis
     assert.deepEqual(nodes, nodesOf(own, part), `${own}: a page of a project is not what the same page of this repository is`);
   }
   assert.equal(start('.welcome.page .paths a').attr('href'), '/open-control-docs/sample/start/first/');
-  assert.throws(() => built('old'), /ENOENT/);
   assert.equal(built('more/second')('h1').text(), 'Second page');
   assert.equal(built('more/second')('h2#the-oce_api-crate').text(), 'The oce_api crate');
   assert.equal(built('more/second')('main a:contains("a method")').attr('href'), `${reference}oce_api/struct.Engine.html#method.load_cxf`);
   assert.doesNotMatch(readFileSync(join(siteRoot, 'dist/sample/start/first/index.html'), 'utf8'), /comment of an author/i);
   // A directive is refused in a page of the project, and still works in one of this repository.
   assert.equal(load(readFileSync(join(siteRoot, 'dist/index.html'), 'utf8'))('main aside.starlight-aside').length, 1);
+
+  // A page of this repository in the section is a second source for an address, or in no list. Next to it,
+  // it is one like any other. Each run has a new cache, as in CI: with an old one, Astro finds the first itself.
+  const beside = join(siteRoot, 'src/content/docs/samples/first.md');
+  write(beside, '---\ntitle: Beside\n---\nBeside\n');
+  await sync(siteConfig(list));
+  const second = '---\ntitle: Second source\n---\nText\n';
+  for (const [file, address] of [['sample/start/first.mdx', 'sample/start/first'], ['sample/index.md', 'sample'], ['sample/old.md', 'sample/old']]) {
+    const path = join(siteRoot, 'src/content/docs', file);
+    write(path, second);
+    await assert.rejects(sync(siteConfig(list)), { message: `The pages below /sample/ come from docs/site.json of the project sample. Take these files out of this repository:\nsrc/content/docs/${file}: the address /${address}/` });
+    rmSync(path);
+  }
+  console.log('A page of this repository beside the section of a project accepted; in it, at the address of another page or at its own: refused');
 
   // Astro only warns when two pages have one address, and drops one.
   write(join(siteRoot, 'src/pages/sample/start/first/index.astro'), '<p>x</p>\n');

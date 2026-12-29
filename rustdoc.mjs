@@ -204,7 +204,7 @@ export function publicApi() {
       const build = identity();
       assert(existsSync(join(out, 'pagefind/pagefind.js')), 'Index the guide before adding rustdoc');
       buildRustdoc(out, process.env);
-      if (guide) checkReferences(guide, join(out, api));
+      checkReferences(guide, join(out, api));
       const sha256 = outputs(out);
       requireProductionInputs();
       writeFileSync(join(out, manifest), JSON.stringify({ build, sha256 }, null, 2) + '\n', { flag: 'wx' });

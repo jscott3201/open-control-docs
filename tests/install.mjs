@@ -11,10 +11,10 @@ export function checkInstall(root) {
     const blocks = $('main pre code').toArray().map(e =>
       $(e).find('.ec-line .code').toArray().map(line => $(line).text()).join('\n'));
     if (slug === 'rust') {
-      assert.equal(blocks.length, 3);
-      assert.equal(blocks.pop(), dependency, 'Wrong dependency pin');
-      blocks.pop(); // The Quickstart. Its source is compared where the page is built.
+      assert.equal(blocks.length, 5);
+      assert(blocks.includes(dependency), 'Wrong dependency pin');
+      blocks.splice(1); // The Quickstart, which the page includes from its file, the dependency and two examples.
     }
-    assert.deepEqual(blocks, expected, `Wrong commands on the page start/${slug}`);
+    assert.deepEqual(blocks.map(b => b.replace(/\n +/g, '\n')), expected.map(b => b.replace(/\n +/g, '\n')), `Wrong commands on the page start/${slug}`);
   }
 }

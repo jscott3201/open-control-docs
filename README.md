@@ -39,13 +39,13 @@ A build takes nothing but the commits in `pins.json` and this repository's own. 
 
 `npm run dev` shows an edit at once. It has no search and no Rust reference. Run `npm run sources` once before it.
 
-The chapters under `docs/` come from the engine. To see your edits of them, point the server at your checkout of the engine:
+The guide and the chapters come from the engine's `docs/`. Its `docs/site.json` says which file stands where. To see your edits of them, point the server at your checkout of the engine:
 
 ```sh
 DOCS_SOURCE_ENGINE=../open-control-engine npm run dev
 ```
 
-A chapter then stands at an address such as `/open-control-docs/engine/reference/docs-architecture.html/`. A page that the engine lists in `docs/site.json` stands at its own address, and a mistake in it shows in the terminal. A production build refuses this variable.
+A page of the guide stands at its own address, and a mistake in it shows in the terminal. A chapter stands at an address such as `/open-control-docs/engine/reference/docs-architecture.html/`. A production build refuses this variable.
 
 ## Move the pin to a new release
 
@@ -56,9 +56,8 @@ git ls-remote https://github.com/jscott3201/open-control-engine 'refs/tags/v0.14
 ```
 
 1. Change both values, take out `texts` if it is there, and run `npm run sources`.
-2. Review what the guide says about versions: `src/cited.mjs`, and the pages in `src/content/docs/engine/`.
-3. Give each new chapter of the engine a place in `src/chapters.mjs`. A design note that is not for readers goes into `src/drafts.json`. The build stops until every file under the engine's `docs/` is in one of the two.
-4. Run `npm run verify` and `npm run commands`.
+2. Review `src/cited.mjs`, which has what the engine's guide says about the library and about upgrading.
+3. Run `npm run verify` and `npm run commands`.
 
 ## How it fits together
 

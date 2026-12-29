@@ -50,7 +50,7 @@ A correction to the texts of a released version is a pull request into that bran
   DOCS_TRIAL_ENGINE=<full commit> npm run build
   ```
 
-  The first lines of the output say `TRIAL` and name the commit. Every check but the one for the branch holds in a trial too. `npm test` and `npm run preview` need the same variable in front, or they refuse the site that was built. CI refuses the variable. `dist/build.json` has the entry `"trial": true`, which tells a copy of that site from the real one. The pages themselves do not say that they are from a trial.
+  This works in a normal checkout of this repository, with nothing taken out of it first. The first lines of the output say `TRIAL` and name the commit. Every check but the one for the branch holds in a trial too. `npm test` and `npm run preview` need the same variable in front, or they refuse the site that was built. CI refuses the variable. `dist/build.json` has the entry `"trial": true`, which tells a copy of that site from the real one. The pages themselves do not say that they are from a trial.
 
 This command lists each file of the texts that differs from the release, with its page:
 
@@ -170,7 +170,7 @@ A page has no part in how its mistakes are shown. The marks that lead to a line 
 
 ### The engine and the library
 
-The engine's pages still stand here, under `src/content/docs/engine/`, with their order in `src/guide.mjs` and `src/chapters.mjs`. They move with [open-control-engine#1374](https://github.com/jscott3201/open-control-engine/issues/1374). Once the pinned commit has a `docs/site.json`, the site reads that instead.
+The engine's pages stand in its `docs/guide/`, and its `docs/site.json` lists them with the chapters. This repository has no page in a section of a project: the build refuses one below `src/content/docs/engine/`, because its address would have two sources, or the page would be in no list. The site itself adds one line, on "Engineering reference": the link to the page that prints all chapters, which only the site has.
 
 The library's pages are written by its own generator into a folder that is not tracked. The build runs it at the pinned commit, and it writes the same kind of list.
 

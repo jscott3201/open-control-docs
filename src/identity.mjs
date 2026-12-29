@@ -17,8 +17,6 @@ export const edition = {
   // The later commit that the texts come from, if there is one.
   ...!engine.local && engine.checkout !== engine.commit && { texts: engine.checkout },
   release: `Engine ${version}`,
-  checkout: `refs/tags/${engine.tag}`,
-  dependency: `tag = "${engine.tag}"`,
 };
 
 /** The commit of this repository that builds the site. */

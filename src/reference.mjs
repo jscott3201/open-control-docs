@@ -134,7 +134,7 @@ export function reference() {
   const rewrite = [];
   const routes = new Map(chapters.map(c => [c.file, c.path]));
   for (const file of assets) routes.set(file, file);
-  for (const [file, address] of guide?.list.addresses ?? []) routes.set(file, address.slice(1));
+  for (const [file, address] of guide.list.addresses) routes.set(file, address.slice(1));
   const documents = chapters.map(c => {
     const test = process.env.CHECK_LITERALS && c.file === 'docs/authority-claims.md';
     return { ...c, $: markdown(read(c.file) + (test ? probe() : '')) };
