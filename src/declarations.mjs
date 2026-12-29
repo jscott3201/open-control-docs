@@ -42,19 +42,31 @@ function withoutMacros(code) {
 /** Can a link name an item of this file? @param {string} file */
 export const hasItems = file => extname(file) in kinds;
 
-/** The items that a file declares, each with its lines, from 1. @param {string} file @param {string} text */
-export function itemsOf(file, text) {
+/** The names that a file declares, each in the line that declares it, and nothing else. It is never longer
+ * than the file, so a build can keep it. @param {string} file @param {string} text */
+export function namesIn(file, text) {
   const { hidden, declared } = kinds[extname(file)];
   const visible = text.replace(hidden, blank);
   const code = extname(file) === '.rs' ? withoutMacros(visible) : visible;
-  /** @type {Map<string, number[]>} */
-  const items = new Map();
+  /** One entry for each line up to the last name. @type {string[]} */
+  const names = [];
   let [line, next] = [1, code.indexOf('\n')];
   for (const found of code.matchAll(RegExp(declared.replaceAll('NAME', String.raw`([A-Za-z_]\w*)`), 'gm'))) {
     for (; next >= 0 && next < found.index; next = code.indexOf('\n', next + 1)) line++;
-    const name = found[1] ?? found[2] ?? found[3];
-    const lines = items.get(name);
-    if (lines) lines.push(line); else items.set(name, [line]);
+    while (names.length < line - 1) names.push('');
+    names.push(found[1] ?? found[2] ?? found[3]);
   }
-  return items;
+  return names.join('\n');
+}
+
+/** How often a file declares an item, and the first line that does, from 1. @param {string} names What `namesIn` gave. @param {string} name */
+export function findItem(names, name) {
+  if (!/^\w+$/.test(name)) return { count: 0, line: 0 };
+  const lines = `\n${names}\n`;
+  const first = lines.indexOf(`\n${name}\n`);
+  let count = 0;
+  for (let at = first; at >= 0; at = lines.indexOf(`\n${name}\n`, at + 1)) count++;
+  let line = 0;
+  for (let at = lines.indexOf('\n'); at >= 0 && at <= first; at = lines.indexOf('\n', at + 1)) line++;
+  return { count, line };
 }

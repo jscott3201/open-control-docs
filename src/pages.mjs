@@ -45,6 +45,7 @@ export function follow(href, file, { origin, site, section, project, list }) {
     return { address: href };
   }
   const [, path, fragment] = /^([^?#]*)(?:#(.+))?$/.exec(href) ?? [];
+  if (/^[^#]*\?/.test(href)) throw Error(`the link "${href}" has a question mark, which only a link that leaves the site can have`);
   if (!path && !fragment) throw Error(`the link "${href}" names no file and no heading`);
   let target, id;
   try {

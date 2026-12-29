@@ -5,6 +5,7 @@ import MarkdownIt from 'markdown-it';
 import { assets, chapters, drafts } from './chapters.mjs';
 import { base, guide, quickstart, repository } from './guide.mjs';
 import { ensure, firstOf, stop } from './mistakes.mjs';
+import { limits } from './names.mjs';
 import { follow } from './pages.mjs';
 import { engine } from './sources.mjs';
 import { probe } from '../tests/literals.mjs';
@@ -111,6 +112,7 @@ export function linkChapter($, file, from = guide, writer = file) {
       problems.push(`${writer}: ${/** @type {Error} */ (error).message}`);
     }
   });
+  if (problems.length > limits.mistakes) problems.splice(limits.mistakes, Infinity, `${writer}: and ${problems.length - limits.mistakes} more`);
   if (problems.length) stop(problems, 'Links that lead nowhere:');
 }
 

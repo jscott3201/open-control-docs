@@ -1,10 +1,11 @@
 // Where the links of a chapter lead, and which of them stop the build. The links of a guide page and
 // those into the Rust reference have their tests in pages.mjs.
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { itemsOf } from '../src/declarations.mjs';
+import { findItem, namesIn } from '../src/declarations.mjs';
 import { limits } from '../src/names.mjs';
 import { linkChapter, markdown } from '../src/reference.mjs';
 
@@ -75,6 +76,7 @@ try {
     ['docs/design.md', '../README.md', `${there}README.md`],
     ['docs/design.md', '../README.md#a-heading', `${there}README.md#a-heading`],
     ['docs/design.md', '../src/deep', `${there}src/deep`],
+    ['docs/design.md', '../src/deep/data.json#L14', `${there}src/deep/data.json#L14`],
     ['docs/design.md', '../src/deep/', `${there}src/deep`],
     ['docs/old/note.md', '../../src/run.rs', `${there}src/run.rs`],
     ['docs/design.md', '../src/run.rs#prepare', `${there}src/run.rs#L14`],
@@ -99,7 +101,8 @@ try {
     ['item with two declarations', ['../src/run.rs#new', '../src/run.rs#twin'], /src\/run\.rs has 2 declarations of (?:new|twin)\./],
     ['item of a file that is too large', ['../src/large.rs#x'], /^docs\/design\.md: the link "\.\.\/src\/large\.rs#x": src\/large\.rs: the file has 1000001 bytes\. At most 1000000 are possible$/],
     ['item of a file that is not text', ['../src/bytes.rs#x'], /^docs\/design\.md: the link "\.\.\/src\/bytes\.rs#x": src\/bytes\.rs: .*not valid/],
-    ['address', ['javascript:x', 'http://example.org', 'mailto:a@example.org', '//example.org', 'https://docs.example/open-control-docs/', 'design.md?x', ''], /cannot lead to|has to start with https|leads to this site|names no file|no valid address/],
+    ['link with a question mark', ['design.md?x', 'design.md?x#a', '../src/run.rs?x', '?x'], /has a question mark, which only a link that leaves the site can have$/],
+    ['address', ['javascript:x', 'http://example.org', 'mailto:a@example.org', '//example.org', 'https://docs.example/open-control-docs/', ''], /cannot lead to|has to start with https|leads to this site|names no file|no valid address/],
   ];
   // markdown-it makes no link of some of these, so they are put in afterwards.
   for (const [kind, links, message] of broken) {
@@ -120,32 +123,78 @@ docs/design.md: the link "missing.md" leads to no file of the project
 docs/design.md: the link "missing.svg" leads to no file of the project` });
   console.log(`Links of a chapter that stop the build, each with its message: a broken ${broken.map(([kind]) => kind).join(', ')}`);
 
-  // A build reads a source file once, however many links name an item of it.
-  const changing = '[x](../src/changing.rs#a)';
-  assert.equal(linked(changing, 'docs/design.md'), `${there}src/changing.rs#L1`);
-  writeFileSync(join(root, 'src/changing.rs'), '\nfn a() {}\n');
-  assert.equal(linked(changing, 'docs/design.md'), `${there}src/changing.rs#L1`);
+  // A build reads a source file once, however many links name an item of it. A file with the old size and time
+  // counts as the same one, so a second reading would show here.
+  const changing = join(root, 'src/changing.rs');
+  const line = () => linked('[x](../src/changing.rs#a)', 'docs/design.md')?.replace(there, '');
+  const [once, later] = [new Date(1e12), new Date(2e12)];
+  utimesSync(changing, once, once);
+  assert.equal(line(), 'src/changing.rs#L1');
+  writeFileSync(changing, '\nfn a() {}');
+  utimesSync(changing, once, once);
+  assert.equal(line(), 'src/changing.rs#L1');
+  // An edit counts at once, which `npm run dev` needs: one of the same length, and one that takes the item away or brings it back.
+  utimesSync(changing, later, later);
+  assert.equal(line(), 'src/changing.rs#L2');
+  writeFileSync(changing, 'fn other() {}\n');
+  assert.throws(line, /src\/changing\.rs has no declarations of a\./);
+  writeFileSync(changing, '\n\n\nfn a() {}\n');
+  assert.equal(line(), 'src/changing.rs#L4');
+
+  /** The mistakes of a chapter in a project with these files besides, all of one text. @param {string[]} names @param {string} text @param {string[]} links */
+  const crowded = (names, text, links) => {
+    const project = { ...guide.project, files: new Set([...guide.project.files, ...names]) };
+    for (const name of names) writeFileSync(join(root, name), text);
+    const $ = markdown(links.map(href => `[x](${href})`).join('\n\n'));
+    try {
+      linkChapter($, 'docs/design.md', { ...guide, project });
+    } catch (error) {
+      return /** @type {Error} */ (error).message.split('\n').slice(1);
+    }
+    return [];
+  };
+  const large = Array.from({ length: limits.sources / limits.source + 2 }, (_, i) => `src/large-${i}.sh`);
+  const manyLines = Array.from({ length: limits.source / 10 }, (_, i) => `a${String(i).padStart(7, '0')}=\n`).join('');
+  assert.equal(manyLines.length, limits.source);
+  assert(namesIn('x.sh', manyLines).length < manyLines.length, 'What a build keeps of a file is not longer than the file');
+  assert.deepEqual(crowded(large, manyLines, large.map(name => `../${name}#none`)), large.map((name, i) => i < 20
+    ? `docs/design.md: the link "../${name}#none": ${name} has no declarations of none. A link needs the name of exactly one`
+    : `docs/design.md: the link "../${name}#none": ${name}: with this file, the links to items need 21000000 bytes of source files. At most 20000000 are possible in one build`));
+  const items = Array.from({ length: limits.items + 1 }, (_, i) => `a${i}`);
+  const itemLinks = items.map(name => `../src/items.rs#${name}`);
+  const itemText = items.map(name => `fn ${name}() {}\n`).join('');
+  assert.deepEqual(crowded(['src/items.rs'], itemText, [...itemLinks.slice(1), ...itemLinks.slice(1)]), [], 'The same item counts once');
+  assert.deepEqual(crowded(['src/items.rs'], itemText, itemLinks),
+    ['docs/design.md: the link "../src/items.rs#a2000": src/items.rs: with a2000, the links name more than 2000 items of source files, which is the most for one build']);
+  const shown = crowded([], '', Array(limits.mistakes + 7).fill('missing.md'));
+  assert.deepEqual([shown.length, shown.at(-1)], [limits.mistakes + 1, 'docs/design.md: and 7 more']);
+  console.log('Limits of a build: the bytes of source files, the items in them, and the mistakes that are shown');
 
   /** @param {string} file @param {string} text @param {string} name */
-  const linesOf = (file, text, name) => itemsOf(file, text).get(name) ?? [];
+  const linesOf = (file, text, name) => namesIn(file, text).split('\n').flatMap((found, i) => found === name ? [i + 1] : []);
   const python = '"""\ndef a(): pass\n"""\n# def a(): pass\nclass B:\n    async def a(self): pass\nC: int = 1\nD = "\'"\nD == 1\ntry:\n    pass\nfinally: \n    pass\nE: "B"\n';
   const shell = '# a() {\ncat <<\'END\' > x\na() {\nEND\n"\na() {\n"\necho $# \\" ; # a() {\na() {\n  :\n}\nfunction b\n{\n  C=1\n}\nreadonly C=2\necho <<< "$C"\nd() ( : )\n';
   assert.deepEqual(['a', 'B', 'C', 'D', 'try', 'finally', 'E'].map(name => linesOf('x.py', python, name)), [[6], [5], [7], [8], [], [], [14]]);
   assert.deepEqual(['a', 'b', 'C', 'd'].map(name => linesOf('x.sh', shell, name)), [[9], [12], [16], [18]]);
   console.log('Lines of items in Rust, Python and shell: comments, texts and macros left out');
 
+  assert.deepEqual(['b', 'c', 'd', '', 'a\nb'].map(name => findItem('\na\nb\nb\n\nc', name)),
+    [{ count: 2, line: 3 }, { count: 1, line: 6 }, { count: 0, line: 0 }, { count: 0, line: 0 }, { count: 0, line: 0 }]);
+
   // Each takes less than half a second. If a search started over at each quote or line, it would take minutes.
-  /** @param {string} part @param {string} [start] */
-  const longest = (part, start = '') => start + part.repeat(Math.floor((limits.source - start.length) / part.length));
-  for (const [name, text] of [['a text without its end', longest('\\"', '"')], ['a declaration in every line', longest('fn x() {}\n')], ['a here-document without a line', longest('<<A ')], ['macros in macros', longest('macro_rules! x { ')]]) {
+  // So each runs in a program of its own, which is stopped at the limit.
+  const module = new URL('../src/declarations.mjs', import.meta.url).href;
+  for (const [name, part, start] of [['a text without its end', '\\"', '"'], ['a declaration in every line', 'fn x() {}\n', ''], ['a here-document without a line', '<<A ', ''], ['macros in macros', 'macro_rules! x { ', '']]) {
     for (const file of ['x.rs', 'x.py', 'x.sh']) {
-      const before = performance.now();
-      itemsOf(file, text);
-      const time = performance.now() - before;
-      assert(time < 15_000, `${file}: ${name} took ${time} ms`);
+      const { error, status, stderr } = spawnSync(process.execPath, ['--input-type=module', '--eval', `
+        import { namesIn } from ${JSON.stringify(module)};
+        const [part, start] = ${JSON.stringify([part, start])};
+        namesIn('${file}', start + part.repeat(Math.floor((${limits.source} - start.length) / part.length)));`],
+      { timeout: 15_000, killSignal: 'SIGKILL', encoding: 'utf8' });
+      assert(!error, `${file}: ${name} takes more than 15 seconds (${error?.message})`);
+      assert.equal(status, 0, stderr);
     }
   }
-  assert.equal(linesOf('x.rs', longest('fn x() {}\n'), 'x').at(-1), 100_000);
   console.log('Source files of 1 MB, made to be slow: read in time');
 } finally {
   rmSync(root, { recursive: true, force: true });

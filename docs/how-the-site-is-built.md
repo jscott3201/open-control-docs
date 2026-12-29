@@ -147,16 +147,20 @@ The code of a page that gets colours has at most 5,000 characters, included file
 
 ### Links in a chapter
 
-The same code finds where the links of a page and of a chapter lead. In a chapter, the build does not check the heading that a link names: `npm test` does. A chapter has no names such as `{{file: path}}`, so it can write more:
+The same code finds where the links of a page and of a chapter lead. In a chapter, the build does not check the heading that a link names. `npm test` does, if the page with the heading is on the site. A chapter has no names such as `{{file: path}}`, so it can write more:
 
 * **A file or a folder that is not on the site** by its path, with `../`: `../src/frame.rs`. The link leads to GitHub, at the commit that the texts come from.
 * **An item of a Rust, Python or shell file** by its name: `../src/frame.rs#prepare`. The address has the line that declares it.
 
-The build refuses these in a chapter, as it does in a page: an address that starts with `/`, one with `?` that is not on another site, `http:` and `mailto:`, and the address of this site itself. It also refuses:
+What stands behind `#` in a link to any other file on GitHub goes into the address as it is, and nothing checks it: a heading in `../CHANGELOG.md`, or a line of `../Cargo.toml`.
+
+The build refuses these in a chapter, as it does in a page: an address that starts with `/`, one with `?` unless it leaves the site, `http:` and `mailto:`, and the address of this site itself. It also refuses:
 
 * **A name that the file declares never or more than once.** The link would open the wrong place.
-* **A line, such as `../src/frame.rs#L14`.** A link names a declaration, not a line, because the next change moves the line.
+* **A line of a Rust, Python or shell file**, such as `../src/frame.rs#L14`. A link names a declaration, not a line, because the next change moves the line.
 * **A place in a folder**, such as `../src#frame`.
+
+The links of all chapters together can name 2,000 items, in source files of 20 MB, and no such file can have more than 1 MB. Today they name fewer than 200, in little more than 1 MB. `npm run dev` reads a source file again after an edit.
 
 ### HTML in a page
 
