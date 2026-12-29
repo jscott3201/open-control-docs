@@ -370,6 +370,13 @@ try {
     assert.throws(() => taken(variables), /DOCS_TRIAL_ENGINE takes a full commit, for a trial on one's own machine and never in CI/);
   }
   console.log('A trial takes a full commit, and none in CI');
+  // The commit of a pull request is built in CI too, and it is no trial.
+  for (const CI of ['', 'true']) assert.equal(taken({ DOCS_SECTION_ENGINE: later, CI }), `${later} false`);
+  for (const variables of /** @type {Record<string, string>[]} */ ([{ DOCS_SECTION_ENGINE: 'main' }, { DOCS_SECTION_ENGINE: later.slice(1) }, { DOCS_SECTION_ENGINE: `${later}/..` },
+    { DOCS_SECTION_ENGINE: later, DOCS_TRIAL_ENGINE: later }, { DOCS_SECTION_ENGINE: later, DOCS_SOURCE_ENGINE: 'sources/engine' }])) {
+    assert.throws(() => taken(variables), /DOCS_SECTION_ENGINE takes a full commit, without a trial or a local checkout/);
+  }
+  console.log('The commit of a pull request is a full one, without a trial or a local checkout beside it');
   /** What a page says of its version, with these variables. @param {Record<string, string>} [variables] @param {string} [change] */
   const said = (variables, change = 'edition') => JSON.parse(execFileSync(process.execPath, ['--input-type=module', '--eval',
     `const { documented, edition, statements } = await import('./src/identity.mjs');

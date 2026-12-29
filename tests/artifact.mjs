@@ -109,7 +109,7 @@ try {
   const original = readFileSync(manifest, 'utf8');
   const record = JSON.parse(original);
   const check = () => verifyBuild(root);
-  for (const patch of [{ revision: '0'.repeat(40) }, { texts: '0'.repeat(40) }, { documentation: 'v999' }, { trial: !record.build.trial }, { features: 'all' }, { surface: 'private' },
+  for (const patch of [{ revision: '0'.repeat(40) }, { texts: '0'.repeat(40) }, { documentation: 'v999' }, { trial: !record.build.trial }, { alone: 'engine' }, { features: 'all' }, { surface: 'private' },
     { documentedFeatures: record.build.hostFeatures },
     { version: '0.0.0' }, { rustdoc: 'another toolchain' }]) {
     writeFileSync(manifest, JSON.stringify({ ...record, build: { ...record.build, ...patch } }));

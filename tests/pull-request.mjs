@@ -210,7 +210,17 @@ function checkMistakes() {
   const { status, output } = build('no mistake', out);
   assert.equal(status, 0, output.slice(-3000));
   assert(existsSync(join(out, 'build.json')));
-  console.log(`Built the section with the same places filled in rightly`);
+  // What such a build says of itself: the commit, and that it is one section and no release.
+  const { build: said } = JSON.parse(readFileSync(join(out, 'build.json'), 'utf8'));
+  const revision = git(rootAlone('engine'), 'rev-parse', 'HEAD');
+  assert.deepEqual([said.alone, said.revision, said.trial, said.documentation], ['engine', revision, undefined, undefined]);
+  assert(!Object.hasOwn(said.pins, 'engine') && Object.hasOwn(said.pins, 'library'));
+  const page = readFileSync(join(out, 'engine/start/install/index.html'), 'utf8');
+  assert(page.includes(`/blob/${revision}/Cargo.toml`) && page.includes(`· ${revision}`));
+  const release = spawnSync(process.execPath, ['--input-type=module', '--eval', "await import('./src/identity.mjs')"],
+    { env: { ...plainEnvironment(process.env), DOCS_SECTION_ENGINE: revision, DOCS_RELEASE: 'v1' }, encoding: 'utf8' });
+  assert.match(release.stderr, /A documentation release cannot be built from a pull request/);
+  console.log('Built the section with the same places filled in rightly, and no documentation release from it');
 }
 
 checkCalledCommit();
