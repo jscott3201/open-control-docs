@@ -105,7 +105,7 @@ Two things, both in its folder `docs/`: a list, `docs/site.json`, and the pages,
 | `address` | Where the page stands in the project's section: small letters, digits and `-`, between slashes. `/` is the start of the section, and `/api/` belongs to the Rust reference. The last part cannot be `index`, because `/a/index/` and `/a/` are the same page. |
 | `description` | One sentence for search engines and link previews |
 | `layout` | Only for a page that does not look like the others. There is one, `start`: the text stands beside a picture, without a left column. |
-| `chapters`, `archive` | The chapters and design notes from the engine's old book, in order. Each keeps the address that it had there, so its address is not in the list. The rules for pages below do not hold for them: they allow no HTML at all, and no names. |
+| `chapters`, `archive` | The chapters and design notes from the engine's old book, in order. Each keeps the address that it had there, so its address is not in the list. The rules for pages below do not hold for them: they allow no HTML at all, and no names. The same code finds where their links lead. A chapter can also link to a file or a folder that is not on the site, by its path, as in `../src/frame.rs`. If the link names an item of a Rust, Python or shell file, as in `../src/frame.rs#prepare`, the address has the line that declares it. The build refuses a name that the file declares never or more than once. |
 | `files` | Files that a chapter shows or links to: `.csv`, `.json`, `.mo`, `.py`, `.sh`, `.svg` and `.txt`. A drawing has to follow the rules for drawings below. |
 | `unpublished` | Files in the folder that are not on the site |
 
@@ -170,7 +170,7 @@ A page has no part in how its mistakes are shown. The marks that lead to a line 
 
 ### The engine and the library
 
-The engine's pages stand in its `docs/guide/`, and its `docs/site.json` lists them with the chapters. What this repository has below `/engine/` is made from them: `src/pages/engine/reference/[slug].astro` writes the chapters, their contents, the page that prints them all and the Quickstart. It has no text of its own there. So the build refuses a page in `src/content/docs/` with an address in the section, whether from its folder or from its `slug`: the address would have two sources, or the page would be in no list.
+The engine's pages stand in its `docs/guide/`, and its `docs/site.json` lists them with the chapters. What this repository has below `/engine/` is made from them: `src/pages/engine/reference/[slug].astro` writes the chapters, their contents, the page that prints them all and the Quickstart. The only text of its own there is the few sentences around the Quickstart's example, in `src/reference.mjs`. The engine's old book has the same ones, and `npm test` compares the two. So the build refuses a page in `src/content/docs/` with an address in the section, whether from its folder or from its `slug`: the address would have two sources, or the page would be in no list.
 
 The site adds two things to the text of a page. The layout `start` puts the version above the title, as a link to "Release scope". "Engineering reference" ends with a link to the page that prints all chapters, which only the site has.
 

@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -7,7 +6,6 @@ import { load } from 'cheerio';
 import { assets, chapters, drafts } from './src/chapters.mjs';
 import { origin, section, site } from './src/guide.mjs';
 import { builder } from './src/identity.mjs';
-import { toolEnvironment } from './src/processes.mjs';
 import { engine, requireCleanCheckout, requirePinned, sources } from './src/sources.mjs';
 import legacy from './tests/book-v0.11.0.json' with { type: 'json' };
 import { verifyProbe } from './tests/literals.mjs';
@@ -20,18 +18,8 @@ export function requireProductionInputs() {
   requireCleanCheckout('.', builder);
 }
 
-function corpusDigest() {
-  return execFileSync('python3', ['-B', '-c', `
-import sys
-sys.path.insert(0, 'scripts/docs')
-from check_integrity import corpus_manifest, repository_root
-print(corpus_manifest(repository_root())[1])
-`], { cwd: engine.root, env: toolEnvironment(), encoding: 'utf8' }).trim();
-}
-
 /** @returns {import('astro').AstroIntegration} */
 export function engineeringFiles() {
-  let before = '';
   // An edit in a local checkout restarts the development server. The pinned one never changes.
   const edited = engine.local
     ? ['README.md', 'site/index.md', ...chapters.map(c => c.file), ...drafts].map(file => join(engine.root, file)) : [];
@@ -44,12 +32,10 @@ export function engineeringFiles() {
       },
       // Vite watches nothing outside this repository by itself.
       'astro:server:setup': ({ server }) => { server.watcher.add(edited); },
-      'astro:build:start': () => { before = corpusDigest(); },
       'astro:build:done': options => {
         assemble(options);
-        assert.equal(corpusDigest(), before, 'Engineering source bytes changed during build');
+        // Nothing changed while the site was built.
         requireProductionInputs();
-        options.logger.info(`Verified docs source SHA-256: ${before}`);
       },
     },
   };

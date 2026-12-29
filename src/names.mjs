@@ -3,13 +3,14 @@
 import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { extname, join, relative } from 'node:path';
 import { markdownToMdast } from 'satteri';
+import { hasItems, linesOf } from './declarations.mjs';
 
 /** @typedef {import('./sources.mjs').Project} Project */
 /** @typedef {import('satteri').MdastNode} Node */
 
 /** What one page can ask of the build: bytes of its own, characters of all the files that it includes,
- * elements at the end, and mistakes that are shown. */
-export const limits = { page: 50_000, includes: 100_000, finished: 500_000, mistakes: 100 };
+ * elements at the end, and mistakes that are shown. A source file can have more bytes if a link only names an item in it. */
+export const limits = { page: 50_000, includes: 100_000, source: 1_000_000, finished: 500_000, mistakes: 100 };
 
 // Any other name for the language would draw the code without colours.
 /** @type {Record<string, string>} */
@@ -36,6 +37,23 @@ export function readText(file, limit) {
   const { size } = statSync(file);
   if (size > limit) throw Error(`the file has ${size} bytes. At most ${limit} are possible`);
   return new TextDecoder('utf-8', { fatal: true }).decode(readFileSync(file)).replace(/\r\n?/g, '\n');
+}
+
+/** The address of a file or a folder on GitHub, at the commit that the texts come from. @param {Project} project @param {string} path */
+const onGitHub = ({ repository, pinned }, path) => `${repository}/blob/${pinned}/${path}`;
+
+/** Where a link of a chapter leads that names a file outside the site. If it names an item of a source
+ * file, the address has its line. @param {Project} project @param {string} path @param {string} [fragment] */
+export function sourceAddress(project, path, fragment) {
+  // Git lists no folders, only what is in them.
+  const folder = path.replace(/\/$/, '');
+  if ([...project.files].some(file => file.startsWith(`${folder}/`))) return onGitHub(project, folder);
+  const file = findFile(project, path);
+  if (!fragment) return onGitHub(project, path);
+  if (!hasItems(path)) return `${onGitHub(project, path)}#${fragment}`;
+  const lines = linesOf(path, readText(file, limits.source), fragment);
+  if (lines.length !== 1) throw Error(`${path} has ${lines.length || 'no'} declarations of ${fragment}. A link needs the name of exactly one`);
+  return `${onGitHub(project, path)}#L${lines[0]}`;
 }
 
 const escape = 'To write braces, put a backslash before them';
@@ -102,7 +120,7 @@ export function replaceNames(source, own, projects, report) {
       return address;
     }
     const file = findFile(project, path);
-    if (kind === 'file') return `${project.repository}/blob/${project.pinned}/${path}`;
+    if (kind === 'file') return onGitHub(project, path);
     if (!whole) throw Error(`{{${inner}}} has to be a paragraph of its own, from the start of the line`);
     const text = readText(file, limits.includes).replace(/\n+$/, '');
     left -= text.length;
