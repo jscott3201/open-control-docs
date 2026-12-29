@@ -11,7 +11,12 @@ import { git, gitOutside } from '../src/processes.mjs';
 import { rootAlone } from '../src/sources.mjs';
 
 const scratch = mkdtempSync(join(tmpdir(), 'site-pull-request-'));
-process.once('exit', () => rmSync(scratch, { recursive: true, force: true }));
+// Astro moves what it built into its place, which has to be on the same disk as the site.
+mkdirSync('sources', { recursive: true });
+const built = mkdtempSync(join('sources', 'test-pull-request-'));
+process.once('exit', () => {
+  for (const folder of [scratch, built]) rmSync(folder, { recursive: true, force: true });
+});
 
 /** @param {string} path @param {string} content */
 function write(path, content) {
@@ -171,7 +176,7 @@ function checkMistakes() {
     checkout(rootAlone('engine'), project, revision);
     git(project, 'checkout', '--quiet', '--detach', pinned);
     const { status, stdout, stderr } = spawnSync(process.execPath, ['node_modules/astro/bin/astro.mjs', 'build', '--outDir', out], {
-      env: { ...plainEnvironment(process.env), DOCS_SECTION_ENGINE: revision, ASTRO_TELEMETRY_DISABLED: '1', FORCE_COLOR: '0' }, encoding: 'utf8',
+      env: { ...plainEnvironment(process.env), DOCS_SECTION_ENGINE: revision, ASTRO_TELEMETRY_DISABLED: '1', NO_COLOR: '1' }, encoding: 'utf8',
     });
     return { status, output: `${stdout}${stderr}` };
   };
@@ -192,7 +197,7 @@ function checkMistakes() {
   ];
   for (const [name, plant, message] of mistakes) {
     plant();
-    const { status, output } = build(name, join(scratch, 'refused'));
+    const { status, output } = build(name, join(built, 'refused'));
     assert.notEqual(status, 0, `The section was built with ${name}`);
     const line = output.split('\n').find(text => message.test(text));
     assert(line, `${name}: no line of the output names the file:\n${output.slice(-3000)}`);
@@ -201,7 +206,7 @@ function checkMistakes() {
   append('docs/guide/install.md', '[x](sequence.md) {{version}} [y]({{file: Cargo.toml}})');
   write(join(project, 'docs/design/new.md'), '# New\n');
   edit(list, text => text.replace(/"unpublished": \[/, '$& "design/new.md",'));
-  const out = join(scratch, 'accepted');
+  const out = join(built, 'accepted');
   const { status, output } = build('no mistake', out);
   assert.equal(status, 0, output.slice(-3000));
   assert(existsSync(join(out, 'build.json')));
