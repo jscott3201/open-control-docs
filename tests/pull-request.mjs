@@ -151,7 +151,7 @@ function checkSiteCommit() {
   assert.equal(git(own, 'status', '--porcelain'), '');
   const edited = fetchSite(second, origin, own);
   write(join(edited, 'page.md'), 'edited');
-  assert.throws(() => checkout(edited, origin, feature), /page\.md/);
+  assert.throws(() => checkout(edited, own, feature), /page\.md/);
   console.log('Took the site at commits of main and of the own branch, and refused one that is only on a fork');
 }
 
