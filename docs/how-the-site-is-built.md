@@ -160,7 +160,7 @@ The build refuses these in a chapter, as it does in a page: an address that star
 * **A line of a Rust, Python or shell file**, such as `../src/frame.rs#L14`. A link names a declaration, not a line, because the next change moves the line.
 * **A place in a folder**, such as `../src#frame`.
 
-The links of all chapters together can name 2,000 items, in source files of 20 MB, and no such file can have more than 1 MB. Today they name fewer than 200, in little more than 1 MB. `npm run dev` reads a source file again after an edit.
+The links of all chapters together can name 2,000 items, in source files of 20 MB, and no such file can have more than 1 MB. Today they name fewer than 200, in little more than 1 MB.
 
 ### HTML in a page
 

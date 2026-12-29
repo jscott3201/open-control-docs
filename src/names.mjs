@@ -44,7 +44,7 @@ export function readText(file, limit) {
 const onGitHub = ({ repository, pinned }, path) => `${repository}/blob/${pinned}/${path}`;
 
 /** What a build keeps of a source file: `names` from src/declarations.mjs, and the answers so far. It counts for
- * the file as it was read, because `npm run dev` shows an edit at once.
+ * the file as it was read: while `npm run dev` runs, an item can be added that a link already names.
  * @typedef {{ size: number, changed: number, names: string, items: Map<string, { count: number, line: number }> }} Reading */
 /** @type {WeakMap<Project, Map<string, Reading>>} */
 const readings = new WeakMap();
