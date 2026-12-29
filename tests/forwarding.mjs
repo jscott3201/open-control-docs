@@ -21,7 +21,7 @@ import { book, checkOldBook, counted, keptFiles, placeOf, readPlaces } from './o
 /** The commit of the engine that has scripts/docs/forward_book.py. It has to be one on the engine's `development`:
  * nothing keeps the commit of a branch once that is merged. It is no release: the pages belong to the last old book and
  * to no later version, so this moves only when the command changes. */
-const command = '35a64c0345b3a6a57cf8d4a6147aac5b7ac920b2';
+const command = '454be052b364f12ba6b25a7fbc33c05adbbaf04b';
 const checkout = 'sources/forwarding';
 const oldSite = '/open-control-engine/';
 
