@@ -8,7 +8,7 @@ The documentation site of three projects:
 | [Open Control Library](https://github.com/jscott3201/open-control-library) | Fault detection rules that run on the engine | [Book](https://jscott3201.github.io/open-control-library/) |
 | [Open Control Ontology](https://github.com/jscott3201/open-control-ontology) | The names and relations that both use for equipment and points | [Repository](https://github.com/jscott3201/open-control-ontology) |
 
-**Status:** in preparation. The site is not public yet, and the links above are the current documentation. The engine's section comes first, then the library and the ontology. Until then, the start page leads to the links above.
+**Status:** in preparation. The site is not public yet, and the links above are the current documentation. The engine's section comes first, then the library and the ontology. The start page leads to the engine's section on this site, and to the links above for the other two.
 
 ## Where things live
 

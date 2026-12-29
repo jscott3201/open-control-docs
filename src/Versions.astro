@@ -13,9 +13,10 @@ const { rows } = Astro.props;
       <tr role="row">
         <th scope="row" role="rowheader">{title}</th>
         <td role="cell">
-          {release ? <><a href={release.href}>{release.version}</a> · commit <code>{release.commit}</code></> : 'Not yet on this site'}
-          {names.length > 0 && (
+          {release ? <><a href={release.href}>{release.version}</a> · commit <code>{release.commit}</code></> : 'No version pinned here'}
+          {(release?.texts || names.length > 0) && (
             <ul>
+              {release?.texts && <li>{release.texts}</li>}
               {names.map(({ text, href, commit, differs, note }) => (
                 <li class:list={{ differs }}>
                   Made with <a href={href}>{text}</a> · commit <code>{commit}</code>{note && '. '}{differs ? <strong>{note}</strong> : note}

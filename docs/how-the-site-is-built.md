@@ -79,13 +79,15 @@ The table on the start page is written from `pins.json` and from the pins that t
 
 The build refuses a file that is missing, too large, a link to a place outside of the project or damaged, and a value of another form. The message names the file.
 
+If the texts of a project come from a later commit than its release, its row names that commit too, in the words of the footer.
+
 What the table says of a version that the library names, compared with the one in `pins.json`:
 
 * **Another version:** "Another version than on this site", in bold on a coloured ground, with the version here.
 * **The same version at another commit:** that it is not the commit of the release. The library can move to a new engine shortly before the engine's release, so this is common.
 * **The same commit:** that it is the same release.
 
-A project without a pin, such as the ontology today, is "Not yet on this site". A project without a section has a link to the documentation that is live today, also from `src/releases.mjs`.
+For a project without a pin, such as the ontology today, the table says "No version pinned here". The version that the library names stands in the library's row. A project without a section has a link to the documentation that is live today, also from `src/releases.mjs`.
 
 ## What a project hands over
 

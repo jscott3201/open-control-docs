@@ -10,7 +10,7 @@ import { sections } from '../../sections.mjs';
 
 <div class="welcome all">
 
-Open Control is three open-source projects for building controls. The engine runs control sequences. The library has fault detection rules that run on the engine. The ontology names points that such rules read.
+Open Control is three open-source projects for building controls. The engine runs control sequences. The library has fault detection rules that run on the engine, and two Guideline 36-2018 reference routines. The ontology names points that such rules read.
 
 ## Where to begin
 
@@ -30,14 +30,14 @@ Open Control is three open-source projects for building controls. The engine run
   <a href={projects.ontology.live.href}>
     <span class="label">Ontology</span>
     <h3>Name a point <span aria-hidden="true">→</span></h3>
-    <p>For people who map the points of a building to a rule. It adds classes to the Brick vocabulary that Brick does not define, such as the highest damper position across all zones.</p>
+    <p>For people who map the points of a building to a rule. It adds classes to the Brick vocabulary that Brick does not define, such as the largest damper opening across all zones that an air handler serves.</p>
     <p>Begin with its repository. It has no pages on this site yet.</p>
   </a>
 </div>
 
 ## Versions
 
-This site is built from these releases. The library's release names the engine and the ontology that it was made with.
+For each project, the table gives the version that this documentation goes with, if one is pinned. The library's release names the engine and the ontology that it was made with.
 
 <Versions rows={versionTable(guide.projects, sections)} />
 

@@ -2,7 +2,7 @@
 // pinned release names the versions of the other projects. Nothing of it is written by hand. Those files
 // belong to another repository, so each value has to have exactly the form that it has today.
 import { parseList } from './list.mjs';
-import { short } from './identity.mjs';
+import { short, textsFrom } from './identity.mjs';
 import { stop } from './mistakes.mjs';
 import { findFile, readText } from './names.mjs';
 
@@ -10,7 +10,8 @@ import { findFile, readText } from './names.mjs';
 /** @typedef {{ version: string, commit: string }} Release */
 /** What a release names of another project. `note` compares it with the version of that project here.
  * @typedef {{ text: string, commit: string, href: string, differs: boolean, note: string }} Named */
-/** @typedef {{ title: string, release?: { version: string, commit: string, href: string }, names: Named[],
+/** `texts` says which later commit the texts of a release come from, if there is one.
+ * @typedef {{ title: string, release?: { version: string, commit: string, href: string, texts?: string }, names: Named[],
  *   documentation: { href: string, text: string, here: boolean } }} Row */
 
 /** The three projects in the order of the start page. `live` is where a project without a section here has its
@@ -81,7 +82,8 @@ export function versionTable(pinned, sections) {
     const section = sections.find(section => section.title === title);
     return {
       title, names: name === 'library' ? names : [],
-      ...project && { release: { version: project.version, commit: short(project.commit), href: `${project.repository}/releases/tag/${project.tag}` } },
+      ...project && { release: { version: project.version, commit: short(project.commit), href: `${project.repository}/releases/tag/${project.tag}`,
+        ...project.pinned !== project.commit && { texts: textsFrom(project.pinned) } } },
       documentation: section ? { href: section.base, text: 'On this site', here: true } : { ...live, here: false },
     };
   });

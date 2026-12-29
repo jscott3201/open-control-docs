@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import pins from '../pins.json' with { type: 'json' };
 import { base } from '../src/guide.mjs';
+import { later } from './versions.mjs';
 
 /** @param {string} file */
 const ofLibrary = file => readFileSync(`sources/library/${file}`, 'utf8');
@@ -22,8 +23,8 @@ export function checkStart($) {
   assert.deepEqual($('.paths > a').map((_, a) => a.attribs.href).get(), [base, live.library, live.ontology], 'The three projects on the start page');
   const [engine, library, ontology] = cellsOf($);
   const version = pins.engine.tag.slice(1);
-  assert.deepEqual(engine, ['Open Control Engine', `${version} · commit ${pins.engine.commit.slice(0, 8)}`, 'On this site']);
-  assert.deepEqual(ontology, ['Open Control Ontology', 'Not yet on this site', 'Its repository']);
+  assert.deepEqual(engine, ['Open Control Engine', `${version} · commit ${pins.engine.commit.slice(0, 8)}${later ? ` Text from commit ${later.slice(0, 8)}, later than the release` : ''}`, 'On this site']);
+  assert.deepEqual(ontology, ['Open Control Ontology', 'No version pinned here', 'Its repository']);
   assert.equal(library[0], 'Open Control Library');
   assert.equal(library[2], 'Its book, not yet on this site');
   const pin = ofLibrary('ENGINE_PIN').trim();

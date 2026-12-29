@@ -8,6 +8,7 @@ import { chromium } from 'playwright';
 import { AxeBuilder } from '@axe-core/playwright';
 import { base, book, origin, section, sidebar, revision, site } from '../src/guide.mjs';
 import { address, checkExternal } from './links.mjs';
+import { otherEngine } from './fixture.mjs';
 import { themeChecks } from './theme.mjs';
 import { checkFirst, narrowing, searchControls } from './search.mjs';
 import { printed, printedOutside } from './versions.mjs';
@@ -24,6 +25,7 @@ for (const file of readdirSync(`dist/${section}api/oce_api`)) {
 const missingPaths = [`${site}absent/`, `${base}nested/absent/`];
 const screenshots = process.env.DOCS_SCREENSHOTS;
 if (screenshots) await mkdir(screenshots, { recursive: true });
+const warning = await otherEngine();
 const server = await preview({ server: { host: '127.0.0.1', port: 46371 } });
 const local = `http://127.0.0.1:${server.port}`;
 const external = new Set();
@@ -267,7 +269,7 @@ async function printIdentity(browser) {
 try {
   const browser = await chromium.launch();
   try {
-    await themeChecks(browser, local, screenshots);
+    await themeChecks(browser, local, screenshots, warning);
     await apiJourney(browser, local, screenshots);
     await printIdentity(browser);
     await searchControls(browser, local);

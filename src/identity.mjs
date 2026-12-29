@@ -35,12 +35,15 @@ assert(documentation === undefined || !trial, 'A documentation release cannot be
 /** @param {string} commit */
 export const short = commit => commit.slice(0, 8);
 
+/** What is said of texts that come from a later commit than the release. @param {string} commit */
+export const textsFrom = commit => `Text from commit ${short(commit)}, later than the release`;
+
 /** What a page of a section says at its end, and in print, about the version: that of the project, and the
  * commit of its texts if that is a later one. While someone edits, no commit has the page.
  * @param {Pick<typeof edition, 'release'|'revision'> & { texts?: string }} of @param {boolean} [editing] */
 export const statements = ({ release, revision, texts }, editing = false) => [
   editing ? `Local edits based on ${revision}` : `${release} · ${revision}`,
-  ...texts ? [`Text from commit ${short(texts)}, later than the release`] : [],
+  ...texts ? [textsFrom(texts)] : [],
 ];
 
 /** What every page says after that: the documentation release. @param {boolean} [editing] */

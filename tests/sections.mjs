@@ -2,9 +2,8 @@
 // second section, and a library that names another version of the engine. A small site is built from them
 // with the parts of the real one.
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import starlight from '@astrojs/starlight';
 import { build } from 'astro';
@@ -12,35 +11,9 @@ import { load } from 'cheerio';
 import { columns, enter } from '../src/columns.mjs';
 import { unseen } from '../src/mistakes.mjs';
 import { namedBy, versionTable } from '../src/releases.mjs';
+import { a, b, c, engine, index, library, oco, ontologyPins, rows, scratch, siteRoot, write } from './fixture.mjs';
 import { cellsOf } from './start.mjs';
 import { printedOutside } from './versions.mjs';
-
-const scratch = mkdtempSync(join(tmpdir(), 'site-sections-'));
-// Astro finds its packages from the folder of a site, so this one stands in a folder that Git ignores.
-mkdirSync('sources', { recursive: true });
-const siteRoot = mkdtempSync(join('sources', 'test-sections-'));
-
-/** @param {string} path @param {string} content */
-function write(path, content) {
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, content);
-}
-
-const [a, b, c] = ['a', 'b', 'c'].map(digit => digit.repeat(40));
-const index = 'registry.json';
-const ontologyPins = 'routines/ontology/ontology-pins.json';
-const oco = { repository: 'jscott3201/open-control-ontology', release: 'v0.1.0', commit: c };
-const good = { ENGINE_PIN: `${a}\n`, [index]: JSON.stringify({ bundles: [], engine_version: '1.2.3', schema: 'x' }), [ontologyPins]: JSON.stringify({ brick: { release: 'v9.9.9' }, oco }) };
-let count = 0;
-/** A library with these files. @param {Record<string, string|undefined>} files @returns {import('../src/sources.mjs').Project} */
-function library(files) {
-  const root = join(scratch, `library-${++count}`);
-  const all = Object.entries({ ...good, ...files }).filter(([, content]) => content !== undefined);
-  for (const [file, content] of all) write(join(root, file), /** @type {string} */ (content));
-  return { name: 'library', root, repository: 'https://github.com/owner/library', tag: 'v0.4.1', version: '0.4.1', commit: b, pinned: b, files: new Set(all.map(([file]) => file)) };
-}
-/** @param {string} version @param {string} commit @returns {import('../src/sources.mjs').Project} */
-const engine = (version, commit) => ({ name: 'engine', root: scratch, repository: 'https://github.com/owner/engine', tag: `v${version}`, version, commit, pinned: commit, files: new Set() });
 
 function refusals() {
   assert.deepEqual(namedBy(library({})), { engine: { version: '1.2.3', commit: a }, ontology: { version: '0.1.0', commit: c } });
@@ -94,9 +67,6 @@ function refusals() {
   console.log(`What a library names of other projects: ${cases.length + 3} files and a project without a place on the start page refused, each by name`);
 }
 
-/** The rows for a site whose engine has this version and commit. @param {string} version @param {string} commit */
-const rows = (version, commit) => versionTable(new Map([['engine', engine(version, commit)], ['library', library({})]]), [{ title: 'Open Control Engine', base: '/docs/engine/' }]);
-
 /** Two sections, each with a column, a version and pages of its own. */
 const sections = ['Engine', 'Library'].map(name => {
   const folder = name.toLowerCase();
@@ -121,7 +91,7 @@ export const onRequest = ({ url, locals }) => {
 };
 `);
   /** @type {Record<string, import('../src/releases.mjs').Row[]>} */
-  const tables = { other: rows('1.3.0', b), version: rows('1.2.3', b), release: rows('1.2.3', a),
+  const tables = { other: rows('1.3.0', b), version: rows('1.2.3', b), release: rows('1.2.3', a), texts: rows('1.2.3', a, c),
     // No value of a pin can have this form. If one had, it would still be text.
     hostile: rows('1.3.0', b).map(row => ({ ...row, title: '<img src=x onerror=alert(1)>', names: row.names.map(name => ({ ...name, note: '</td><script>alert(1)</script>' })) })) };
   for (const [name, table] of Object.entries(tables)) {
@@ -195,18 +165,18 @@ function checkVersionTables() {
   }
   assert.deepEqual(cellsOf(built('other')).map(([title, , documentation]) => [title, documentation]),
     [['Open Control Engine', 'On this site'], ['Open Control Library', 'Its book, not yet on this site'], ['Open Control Ontology', 'Its repository']]);
+  // Texts that come from the release itself need no word. Those of a later commit do, in its own row only.
+  const released = `1.2.3 · commit ${a.slice(0, 8)}`;
+  for (const [page, version] of [['release', released], ['texts', `${released} Text from commit ${c.slice(0, 8)}, later than the release`]]) {
+    assert.deepEqual(cellsOf(built(page)).map(cells => cells[1]), [version, `${made}The same release as on this site.${ontology}`, 'No version pinned here'], page);
+  }
   const $ = built('hostile');
   assert.equal($('.versions :is(img, script)').length, 0);
   assert.equal(cellsOf($)[0][0], '<img src=x onerror=alert(1)>');
   assert(cellsOf($)[1][1].includes('</td><script>alert(1)</script>'));
 }
 
-try {
-  refusals();
-  await site();
-  checkSections();
-  checkVersionTables();
-} finally {
-  rmSync(scratch, { recursive: true, force: true });
-  rmSync(siteRoot, { recursive: true, force: true });
-}
+refusals();
+await site();
+checkSections();
+checkVersionTables();
