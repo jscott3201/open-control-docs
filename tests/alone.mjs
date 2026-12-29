@@ -9,6 +9,7 @@ import { verifyBuild } from '../rustdoc.mjs';
 import { chapters } from '../src/chapters.mjs';
 import { base, label, site } from '../src/guide.mjs';
 import { alone } from '../src/identity.mjs';
+import { counted } from './old-book.mjs';
 import { checkReferences, readPages } from './references.mjs';
 import { destinationsAlone, printIdentity, sweep } from './sweep.mjs';
 
@@ -16,8 +17,8 @@ assert(alone, 'This tests a section that is built alone. Run: node section.mjs')
 verifyBuild('dist');
 assert.equal(JSON.parse(readFileSync('dist/build.json', 'utf8')).build.alone, alone);
 readPages();
-const { documents, links, indexed } = checkReferences();
-console.log(`${label}: ${documents} HTML documents, ${links.length} references, ${indexed.size} searchable`);
+const { documents, links, indexed, old } = checkReferences();
+console.log(`${label}: ${documents} HTML documents, ${links.length} references, ${indexed.size} searchable; of the old book ${counted(old)}`);
 // Compares every chapter with its Markdown. It is a program of its own, which runs when it is imported.
 await import('./parity.mjs');
 

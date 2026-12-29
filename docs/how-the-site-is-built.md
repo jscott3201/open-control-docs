@@ -12,7 +12,8 @@
 | Look, header, footer, search, start page, the guide across all three, glossary | here |
 | Which version of each project the site shows | here, in `pins.json` |
 | Built site and release, with the checksum in the release and in this repository | here |
-| Forwarding pages for an old address | the project that had the address |
+| Forwarding pages for an old address, and the command that writes them | the project that had the address |
+| The list of the old addresses with their headings, and the test of the forwarding pages against the site | here, [in `tests/`](../README.md#how-it-fits-together) |
 | The ontology's Turtle files | the ontology publishes them itself, at the addresses that they have today |
 
 A change of code and of its text stays one pull request in the project. Nothing is written twice.
@@ -224,7 +225,7 @@ A page runs nothing: it is Markdown, not MDX, so it has no components, imports o
 
 * **The Rust reference.** Cargo runs the build scripts and macros of the engine's crates and of all that they depend on. Which toolchain and which other programs it starts, the engine says in `rust-toolchain.toml` and `.cargo/config.toml`.
 * **Python of the engine, in the build.** `scripts/authority_claims/render.py`, with its `model.py`, writes the lines that test how code in a table is shown.
-* **Python of the engine, in the tests.** `scripts/docs/check_integrity.py` starts `stage.py` beside it, which loads `scripts/product_contract/check.py`. They write the chapters as the old book had them, for the comparison.
+* **Python of the engine, in the tests.** `scripts/docs/check_integrity.py` starts `stage.py` beside it, which loads `scripts/product_contract/check.py`. They write the chapters as the old book had them, for the comparison. `scripts/docs/forward_book.py` writes the pages that forward the old addresses. It comes from a commit of its own, which `tests/forwarding.mjs` names, because it belongs to no release.
 * **The library's generator**, once the library has a section.
 
 `src/processes.mjs` gives these programs the few variables that they need and nothing else. That keeps mistakes out, and is no wall: they run with the rights of the job. So every build of a section follows these rules:
@@ -326,6 +327,7 @@ A pull request in a project can only be held to what is true of any text, or to 
 | -- | -- | -- |
 | The list, the pages, the chapters, their names, links and HTML, as described above | yes | yes |
 | Every link, heading, picture and file of the built section; every address and heading of the old book | yes | yes |
+| The pages that forward the old addresses, also in a browser | no, they are the same for every text | yes |
 | Each chapter compared with its Markdown: headings, tables, code, links; the order of the chapters with that of the engine's old book, in its `scripts/docs/stage.py` | yes | yes |
 | Drafts stay off the site and design notes out of the search; code in a table stays text | yes | yes |
 | The Rust reference: warnings, features, no private item, its links back to the guide, the checksums in `build.json` | yes | yes |

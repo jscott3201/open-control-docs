@@ -9,7 +9,7 @@ import { assets, chapters as allChapters } from '../src/chapters.mjs';
 import { base, book, guide, origin, revision, section, sidebar, site } from '../src/guide.mjs';
 import { pagesOf } from '../src/list.mjs';
 import { ensure } from '../src/mistakes.mjs';
-import legacy from './book-v0.11.0.json' with { type: 'json' };
+import legacy from './old-book.json' with { type: 'json' };
 import { address, checkExternal, inAnotherSection } from './links.mjs';
 import { printed, printedOutside } from './versions.mjs';
 

@@ -10,8 +10,8 @@ import { pagesOf, slugOf } from '../src/list.mjs';
 import { ensure } from '../src/mistakes.mjs';
 import { engine } from '../src/sources.mjs';
 import { currentAssets } from './assets.mjs';
-import legacy from './book-v0.11.0.json' with { type: 'json' };
-import { address, book, checkExternal, inAnotherSection, libraryBook } from './links.mjs';
+import { book, checkExternal, inAnotherSection, libraryBook } from './links.mjs';
+import { checkOldBook, namesOn } from './old-book.mjs';
 import { checkReferenceVersion, checkVersions, label } from './versions.mjs';
 
 /** The Markdown file behind each page, for the messages. */
@@ -23,8 +23,8 @@ const written = new Map([
 const named = file => written.has(file) ? `${written.get(file)} (${file})` : file;
 // The page that prints all chapters has the mistakes of each. So the pages that have a file of their own come first.
 const files = new Set(readdirSync('dist', { recursive: true, encoding: 'utf8' }).sort((a, b) => Number(written.has(b)) - Number(written.has(a))));
-/** @type {Map<string, Set<string>>} */
-const targets = new Map();
+/** The names on each page, and which of them are headings. @type {Map<string, import('./old-book.mjs').Names>} */
+export const targets = new Map();
 /** @type {[string,string,string?][]} */
 const links = [];
 /** @type {Set<string>} */
@@ -42,12 +42,7 @@ export function readPages(each) {
     if (!file.endsWith('.html')) continue;
     const $ = load(readFileSync(`dist/${file}`));
     const path = file === '404.html' ? file : file.startsWith(section) ? file.slice(section.length) : '';
-    targets.set(file, new Set($('[id],a[name]').map((_, e) => e.attribs.id ?? e.attribs.name).get()));
-    const baseline = legacy.pages[/** @type {keyof typeof legacy.pages} */ (path)];
-    if (path && baseline) {
-      const ids = new Set($('h1,h2,h3,h4,h5,h6').map((_, e) => e.attribs.id).get());
-      for (const id of baseline.headings) assert(ids.has(id), `Missing legacy heading: ${named(file)}#${id}`);
-    }
+    targets.set(file, namesOn($));
     if ($('[data-pagefind-body]').length) indexed.add(file);
     if (path.startsWith('api/')) {
       assert(!indexed.has(file));
@@ -99,7 +94,7 @@ export function destination(file, href, citation) {
   ensure(!redirects.has(path), `Chained redirect: ${path}`);
   if (url.hash) {
     const id = url.hash.slice(1);
-    const ids = targets.get(path);
+    const ids = targets.get(path)?.ids;
     const range = path.startsWith(`${section}api/src/`) && /^(\d+)-(\d+)$/.exec(id);
     ensure(range ? Number(range[1]) <= Number(range[2]) && ids?.has(range[1]) && ids.has(range[2])
       : ids?.has(decodeURIComponent(id)) || (path.startsWith(`${section}api/`) && ids?.has(id)),
@@ -117,18 +112,12 @@ export function checkReferences() {
   for (const [file, href, citation] of links) destination(file, href, citation);
   const sitemap = load(readFileSync('dist/sitemap-0.xml'), { xml: true });
   sitemap('loc').each((_, node) => destination('index.html', sitemap(node).text()));
-  for (const [path, page] of Object.entries(legacy.pages)) {
-    destination('index.html', address(path));
-    for (const id of [...page.headings, ...page.names, ...page.other.flatMap(group => {
-      assert.equal(group, 'chrome');
-      return legacy.chrome;
-    })]) destination('index.html', address(path) + '#' + id);
-  }
+  const old = checkOldBook(targets);
   currentAssets(assets, current, built);
   for (const c of chapters) assert.equal(indexed.has(section + c.path), !c.historical, c.path);
   for (const path of ['print.html', 'quickstart.html', 'toc.html']) assert(!indexed.has(section + path));
   for (const file of drafts) assert(!files.has(section + file.replace('.md', '.html')));
   assert(indexed.has('index.html') && !indexed.has('404.html'));
   for (const page of pagesOf(guide.list)) assert(indexed.has(join(slugOf(section, page), 'index.html')), page.file);
-  return { documents: targets.size, links, indexed, redirects };
+  return { documents: targets.size, links, indexed, redirects, old };
 }
