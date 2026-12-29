@@ -14,7 +14,15 @@ import legacy from './book-v0.11.0.json' with { type: 'json' };
 import { address, book, checkExternal, inAnotherSection, libraryBook } from './links.mjs';
 import { checkReferenceVersion, checkVersions, label } from './versions.mjs';
 
-const files = new Set(readdirSync('dist', { recursive: true, encoding: 'utf8' }));
+/** The Markdown file behind each page, for the messages. */
+const written = new Map([
+  ...chapters.map(({ path, file }) => /** @type {const} */ ([section + path, file])),
+  ...pagesOf(guide.list).map(page => /** @type {const} */ ([join(slugOf(section, page), 'index.html'), page.file])),
+]);
+/** A page of the built site, with the file that its author wrote. @param {string} file */
+const named = file => written.has(file) ? `${written.get(file)} (${file})` : file;
+// The page that prints all chapters has the mistakes of each. So the pages that have a file of their own come first.
+const files = new Set(readdirSync('dist', { recursive: true, encoding: 'utf8' }).sort((a, b) => Number(written.has(b)) - Number(written.has(a))));
 /** @type {Map<string, Set<string>>} */
 const targets = new Map();
 /** @type {[string,string,string?][]} */
@@ -23,14 +31,6 @@ const links = [];
 const indexed = new Set();
 /** @type {Map<string,string>} */
 const redirects = new Map();
-
-/** The Markdown file behind each page, for the messages. */
-const written = new Map([
-  ...chapters.map(({ path, file }) => /** @type {const} */ ([section + path, file])),
-  ...pagesOf(guide.list).map(page => /** @type {const} */ ([join(slugOf(section, page), 'index.html'), page.file])),
-]);
-/** A page of the built site, with the file that its author wrote. @param {string} file */
-const named = file => written.has(file) ? `${written.get(file)} (${file})` : file;
 
 /** Read all pages, and check what holds for each of them.
  * @param {($: import('cheerio').CheerioAPI, path: string, file: string) => void} [each] `path` is that in the

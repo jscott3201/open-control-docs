@@ -49,6 +49,9 @@ assert.throws(() => destination('index.html', api + 'struct.Engine.html#method.u
 assert.throws(() => destination('index.html', base + 'api/src/oce_api/frame.rs.html#1-999999'), /Missing fragment/);
 assert.throws(() => destination('index.html', api + 'struct.PlannedInputs.html'), /Missing destination/);
 console.log(`${redirects.size} rustdoc redirects; local symbols, support, source ranges and return links passed`);
+assert.throws(() => destination(`${section}docs/architecture.html`, '#missing'), /^Error: Missing fragment from docs\/architecture\.md \(engine\/docs\/architecture\.html\): #missing$/);
+const pages = [...new Set(links.map(([file]) => file))];
+assert(chapters.every(({ path }) => pages.indexOf(section + path) < pages.indexOf(`${section}print.html`)), 'A mistake in a chapter has to be found there, before the page that prints all of them');
 assert.throws(() => destination(`${section}print.html`, 'http://example.org'), /example.org/);
 assert.throws(() => destination(`${section}docs/index.html`, source.replace(pinned, 'development') + 'README.md'), /Unpinned/);
 assert.throws(() => destination(`${section}docs/index.html`, source + 'README.md', 'docs/index.html'), /Unreviewed/);
