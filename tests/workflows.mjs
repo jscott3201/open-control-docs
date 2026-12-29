@@ -1,125 +1,266 @@
 // The workflows of this repository can only read, get no secret, and run only what a full commit names.
-// section.yml runs code of a pull request in another repository, so it has more rules, and each of them is
-// broken once in a copy here, which has to be refused.
+//
+// section.yml runs code of a pull request in another repository, and a project trusts its green check. So the
+// whole file stands here once more, as it was reviewed, and any difference is refused: a list of what is
+// forbidden would miss the next way around it. To change the workflow, change `reviewed` in the same pull request.
+// Then come copies that are each wrong in one place, as the proof that the comparison sees it.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
-import { createRequire, findPackageJSON } from 'node:module';
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
+import { readYaml } from '../src/yaml.mjs';
 
-// Starlight brings the parser. It is no package that this repository asks for by itself.
-const { parseDocument } = createRequire(findPackageJSON('@astrojs/starlight', import.meta.url) ?? '')('yaml');
 const folder = '.github/workflows';
 const own = './.github/workflows/section.yml';
 
-/** Every value of a workflow with the way to it. @param {unknown} value @param {string[]} [at] @returns {{ at: string[], value: unknown }[]} */
-const valuesOf = (value, at = []) => [{ at, value }, ...typeof value === 'object' && value !== null
-  ? Object.entries(value).flatMap(([key, child]) => valuesOf(child, [...at, key])) : []];
+/** Every action, at its commit, with the version that the comment behind it has to name. */
+const actions = {
+  checkout: ['actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803', 'v6.1.0'],
+  node: ['actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce', 'v7.2.0'],
+  python: ['actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0', 'v7.1.0'],
+  rust: ['dtolnay/rust-toolchain@9ca9f0b320e19763058bc9531663c225d20db487', '1.97.1'],
+};
+const versions = new Map(Object.values(actions).map(([action, version]) => [action, version]));
 
-/** @param {string} text */
-function read(text) {
-  const document = parseDocument(text, { version: '1.2', merge: false });
-  assert.deepEqual([...document.errors, ...document.warnings], [], 'The file is no plain YAML');
-  return document.toJS();
+const reviewed = {
+  name: 'section',
+  on: {
+    workflow_call: {
+      inputs: {
+        section: { description: 'The name of the section, such as engine', type: 'string', required: true },
+        pinned: {
+          description: 'Take the texts at the pin instead of those of the caller. Only for the check of this repository itself',
+          type: 'boolean', default: false,
+        },
+      },
+    },
+  },
+  permissions: { contents: 'read' },
+  jobs: {
+    section: {
+      name: 'build and test the section', 'runs-on': 'ubuntu-24.04', 'timeout-minutes': 20, 'cache-mode': 'none',
+      steps: [
+        {
+          name: 'Refuse a call that lends rights to a pull request or does not test it',
+          env: {
+            EVENT: '${{ github.event_name }}', PINNED: '${{ inputs.pinned }}',
+            CALLER: '${{ github.repository }}', SITE: '${{ job.workflow_repository }}',
+          },
+          // Below, the shell runs this with calls of every kind.
+          run: `case "$EVENT" in
+  pull_request | push | schedule | workflow_dispatch) ;;
+  *) echo "The section is not built for the event $EVENT. Call this workflow on pull_request"; exit 1 ;;
+esac
+if test "$PINNED" != false && test "$CALLER" != "$SITE"; then
+  echo "The input pinned is only for $SITE. Without it, the texts of $CALLER are tested"; exit 1
+fi
+`,
+        },
+        {
+          name: 'Check out the project', if: '${{ !inputs.pinned }}', uses: actions.checkout[0],
+          with: { path: 'project', 'persist-credentials': false },
+        },
+        {
+          // `job` names the repository and the commit of section.yml. `github` would name those of the caller,
+          // which the trial in ci.yml cannot show: there both are the same.
+          name: 'Check out the site at the commit of this file', uses: actions.checkout[0],
+          with: { repository: '${{ job.workflow_repository }}', ref: '${{ job.workflow_sha }}', path: 'site', 'persist-credentials': false },
+        },
+        { uses: actions.node[0], with: { 'node-version': '26.14.0', 'package-manager-cache': false } },
+        { uses: actions.python[0], with: { 'python-version': '3.13.18' } },
+        { uses: actions.rust[0] },
+        { name: 'Fetch the texts at the pin', if: '${{ inputs.pinned }}', 'working-directory': 'site', run: 'node fetch-sources.mjs' },
+        {
+          name: 'Build and test the section', 'working-directory': 'site',
+          env: {
+            SECTION: '${{ inputs.section }}',
+            FOLDER: "${{ inputs.pinned && format('sources/{0}', inputs.section) || '../project' }}",
+          },
+          run: 'node section.mjs "$SECTION" "$FOLDER" --here',
+        },
+      ],
+    },
+  },
+};
+
+/** @param {unknown} value @returns {value is Record<string, unknown>} */
+const isRecord = value => typeof value === 'object' && value !== null;
+
+/** Where two values differ, each place with what stands there. @param {unknown} found @param {unknown} expected @param {string} [at] @returns {string[]} */
+function differences(found, expected, at = '') {
+  if (isDeepStrictEqual(found, expected)) return [];
+  if (!isRecord(found) || !isRecord(expected) || Array.isArray(found) !== Array.isArray(expected)) return [`${at}: ${JSON.stringify(found) ?? 'missing'}`];
+  return [...new Set([...Object.keys(found), ...Object.keys(expected)])].flatMap(key => differences(found[key], expected[key], at ? `${at}.${key}` : key));
 }
 
-/** What is wrong with any workflow here. @param {string} text @returns {string[]} */
+/** The parser drops comments, so the versions are read from the lines, each use for itself. @param {string} text */
+const unnamed = text => [...text.matchAll(/^.*\buses: *(\S+@\S+)(.*)$/gm)]
+  .filter(([, action, comment]) => comment !== ` # ${versions.get(action)}`).map(([, action]) => `a comment has to name the version of ${action}`);
+
+/** What differs from the reviewed workflow. @param {string} text @returns {string[]} */
+const mistakesInSection = text => [...differences(readYaml(text), reviewed), ...unnamed(text)];
+
+/** Every value of a workflow with the way to it. @param {unknown} value @param {string[]} [at] @returns {{ at: string[], value: unknown }[]} */
+const valuesOf = (value, at = []) => [{ at, value }, ...isRecord(value) ? Object.entries(value).flatMap(([key, child]) => valuesOf(child, [...at, key])) : []];
+
+/** What is wrong with any workflow here. The others run code of this repository only, so these are rules and no
+ * reviewed copy. @param {string} text @returns {string[]} */
 function mistakes(text) {
-  const workflow = read(text);
-  const values = valuesOf(workflow);
-  const found = [];
-  if (JSON.stringify(workflow.permissions) !== '{"contents":"read"}') found.push('the token has to read contents and nothing else');
+  const workflow = /** @type {{ on: unknown, permissions: unknown, jobs: Record<string, { permissions?: unknown }> } & Record<string, any>} */ (readYaml(text));
+  const reads = { contents: 'read' };
+  const found = unnamed(text);
+  if (!isDeepStrictEqual(workflow.permissions, reads)) found.push('the token has to read contents and nothing else');
   for (const [name, job] of Object.entries(workflow.jobs)) {
-    if (job.permissions && JSON.stringify(job.permissions) !== '{"contents":"read"}') found.push(`the job ${name} has other permissions`);
+    if (job.permissions && !isDeepStrictEqual(job.permissions, reads)) found.push(`the job ${name} has other permissions`);
   }
   for (const event of ['pull_request_target', 'workflow_run', 'issue_comment']) {
     if (JSON.stringify(workflow.on).includes(event)) found.push(`the event ${event} lends rights to a pull request`);
   }
-  // The parser drops comments, so they are read from the lines. One for each use: a second one has its own.
-  for (const [line, value] of text.matchAll(/^.*\buses: *(\S+@\S+).*$/gm)) {
-    if (!/ # v?\d+\.\d+\.\d+$/.test(line)) found.push(`a comment has to name the version of ${value}`);
-  }
-  for (const { at, value } of values) {
+  for (const { at, value } of valuesOf(workflow)) {
     const key = at.at(-1);
     if (key === 'secrets') found.push(`${at.join('.')}: there are no secrets`);
     if (typeof value !== 'string') continue;
-    if (/\bsecrets\b|\bgithub\s*(?:\.\s*token|\[)|toJSON\(\s*github\s*\)/i.test(value) && key !== 'description') found.push(`${at.join('.')}: it reads a secret or the token`);
+    // One named value of `github` is fine. All of them, or one by a computed name, can be the token.
+    for (const [expression] of value.matchAll(/\$\{\{[^]*?\}\}/g)) {
+      if (/\bsecrets\b|\bgithub\b(?!\.(?!token\b)[a-z_]+)/i.test(expression)) found.push(`${at.join('.')}: it reads a secret or the token`);
+    }
     if (key === 'run' && value.includes('${{')) found.push(`${at.join('.')}: a value goes into the shell. Use env`);
     if (key === 'uses' && value !== own) {
-      if (!/^[\w.-]+\/[\w./-]+@[0-9a-f]{40}$/.test(value)) found.push(`${at.join('.')}: ${value} is not at a full commit`);
-      if (value.startsWith('actions/checkout@')) {
-        const step = at.slice(0, -1).reduce((node, name) => node[name], workflow);
-        if (step.with?.['persist-credentials'] !== false) found.push(`${at.join('.')}: the token stays in the checkout`);
-      }
+      if (!versions.has(value)) found.push(`${at.join('.')}: ${value} is not one of the reviewed actions at its commit`);
+      const step = at.slice(0, -1).reduce((node, name) => node[name], workflow);
+      if (value.startsWith('actions/checkout@') && step.with?.['persist-credentials'] !== false) found.push(`${at.join('.')}: the token stays in the checkout`);
     }
   }
   return found;
 }
 
-/** What is wrong with the workflow that other projects call. @param {string} text @returns {string[]} */
-function mistakesInSection(text) {
-  const workflow = read(text);
-  const found = mistakes(text);
-  if (Object.keys(workflow.on).join() !== 'workflow_call') found.push('only another workflow can start it');
-  if (Object.keys(workflow.on.workflow_call ?? {}).join() !== 'inputs') found.push('it takes inputs and nothing else');
-  for (const [name, job] of Object.entries(workflow.jobs)) {
-    if (job.permissions) found.push(`the job ${name} sets permissions of its own`);
-    if (!(job['timeout-minutes'] <= 20)) found.push(`the job ${name} has no time limit of 20 minutes`);
-    if (!/^ubuntu-\d+\.\d+$/.test(job['runs-on'])) found.push(`the job ${name} runs on another machine than GitHub's`);
-    if (job.uses) found.push(`the job ${name} calls another workflow`);
+/** @typedef {[name: string, place: string, change: string, message: RegExp]} Copy */
+/** Each copy has to be refused, for the place that was changed. @param {string} text @param {(text: string) => string[]} check @param {Copy[]} copies */
+function refuse(text, check, copies) {
+  for (const [name, place, change, message] of copies) {
+    const copy = text.replace(place, () => change);
+    assert.notEqual(copy, text, `${name}: the copy has no change`);
+    const found = check(copy);
+    assert(found.some(mistake => message.test(mistake)), `${name} was accepted, or refused for something else: ${found.join('; ')}`);
   }
-  for (const { at, value } of valuesOf(workflow)) {
-    const [key = ''] = at.slice(-1);
-    if (['container', 'services', 'environment', 'continue-on-error', 'cache'].includes(key)) found.push(`${at.join('.')}: not here`);
-    if (typeof value === 'string' && /^actions\/(?:cache|upload-|deploy-)/.test(value)) found.push(`${at.join('.')}: it writes something that another run reads`);
+  console.log(`Refused:\n${copies.map(([name]) => `  ${name}`).join('\n')}`);
+}
+/** Each copy says the same in other words. @param {string} text @param {(text: string) => string[]} check @param {[name: string, place: string, change: string][]} copies */
+function accept(text, check, copies) {
+  for (const [name, place, change] of copies) {
+    const copy = text.replaceAll(place, () => change);
+    assert.notEqual(copy, text, `${name}: the copy has no change`);
+    assert.deepEqual(check(copy), [], name);
   }
-  return found;
+  console.log(`Accepted:\n${copies.map(([name]) => `  ${name}`).join('\n')}`);
 }
 
 for (const file of readdirSync(folder)) assert.deepEqual(mistakes(readFileSync(join(folder, file), 'utf8')), [], file);
 
 const text = readFileSync(join(folder, 'section.yml'), 'utf8');
 assert.deepEqual(mistakesInSection(text), []);
-const checkout = 'actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0';
-/** @type {[string, string|RegExp, string, RegExp][]} */
-const violations = [
-  ['a trigger with rights', /^on:\n/m, 'on:\n  pull_request_target:\n', /pull_request_target lends rights/],
-  ['a trigger of its own', /^on:\n/m, 'on:\n  pull_request:\n', /only another workflow can start it/],
-  ['a write permission', 'contents: read', 'contents: write', /the token has to read contents/],
-  ['one more permission', 'contents: read', 'contents: read\n  id-token: write', /the token has to read contents/],
-  ['every permission', 'permissions:\n  contents: read', 'permissions: write-all', /the token has to read contents/],
-  ['no permissions', 'permissions:\n  contents: read\n', '', /the token has to read contents/],
-  ['a write permission of a job', '    timeout-minutes: 20', '    timeout-minutes: 20\n    permissions:\n      contents: write', /the job section has other permissions/],
-  ['a declared secret', '    inputs:\n', '    secrets:\n      token:\n        required: true\n    inputs:\n', /there are no secrets/],
-  ['a used secret', 'EVENT: ${{ github.event_name }}', 'EVENT: ${{ secrets.TOKEN }}', /reads a secret or the token/],
-  ['the token', 'EVENT: ${{ github.event_name }}', 'EVENT: ${{ github.token }}', /reads a secret or the token/],
-  ['the token by another name', 'EVENT: ${{ github.event_name }}', "EVENT: ${{ github['token'] }}", /reads a secret or the token/],
-  ['an action at a tag', checkout, 'actions/checkout@v6.1.0', /actions\/checkout@v6\.1\.0 is not at a full commit/],
-  ['an action at a branch', checkout, 'actions/checkout@main', /is not at a full commit/],
-  ['an action at a short commit', checkout, 'actions/checkout@d23441a', /is not at a full commit/],
-  ['an action without its version', checkout, checkout.replace(/ #.*/, ''), /a comment has to name the version/],
-  ['a token in the checkout', 'persist-credentials: false', 'persist-credentials: true', /the token stays in the checkout/],
-  ['an input in the shell', 'node section.mjs "$SECTION"', 'node section.mjs ${{ inputs.section }}', /a value goes into the shell/],
-  ['a cache', 'package-manager-cache: false', 'cache: npm', /cache: not here/],
-  ['a file for another run', 'dtolnay/rust-toolchain@9ca9f0b320e19763058bc9531663c225d20db487 # 1.97.1', `actions/upload-artifact@${'a'.repeat(40)} # v1.0.0`, /another run reads/],
-  ['an environment', '    timeout-minutes: 20', '    timeout-minutes: 20\n    environment: production', /environment: not here/],
-  ['a failure that does not count', '    timeout-minutes: 20', '    timeout-minutes: 20\n    continue-on-error: true', /continue-on-error: not here/],
-  ['no time limit', '    timeout-minutes: 20\n', '', /no time limit/],
-  ['a machine of its own', 'runs-on: ubuntu-24.04', 'runs-on: self-hosted', /another machine than GitHub's/],
-];
-for (const [name, place, change, message] of violations) {
-  const copy = text.replace(place, () => change);
-  assert.notEqual(copy, text, `${name}: the copy has no change`);
-  const found = mistakesInSection(copy);
-  assert(found.some(mistake => message.test(mistake)), `${name} was accepted: ${found.join('; ')}`);
-}
+const checkout = `${actions.checkout[0]} # v6.1.0`;
+const rust = `${actions.rust[0]} # 1.97.1`;
+const [limit, last, node] = ['    timeout-minutes: 20\n', 'run: node section.mjs "$SECTION" "$FOLDER" --here', '          package-manager-cache: false\n'];
+const event = 'EVENT: ${{ github.event_name }}';
+const strange = 'a'.repeat(40);
+refuse(text, mistakesInSection, [
+  // The site's own files come from the commit that was called.
+  ['the site at main', 'ref: ${{ job.workflow_sha }}', 'ref: main', /^jobs\.section\.steps\.2\.with\.ref: "main"$/],
+  ['the site at no commit', '          ref: ${{ job.workflow_sha }}\n', '', /^jobs\.section\.steps\.2\.with\.ref: missing$/],
+  ['the site at the commit of the caller', 'job.workflow_sha', 'github.workflow_sha', /steps\.2\.with\.ref/],
+  ['the site of another repository', 'repository: ${{ job.workflow_repository }}', 'repository: attacker/open-control-docs', /steps\.2\.with\.repository/],
+  ['the site of the caller', 'repository: ${{ job.workflow_repository }}', 'repository: ${{ github.repository }}', /steps\.2\.with\.repository/],
+  // A check that is green and tested nothing.
+  ['no refusal of an event', '      - name: Refuse', '      - if: false\n        name: Refuse', /steps\.0\.if: false$/],
+  ['no build', '      - name: Build and test the section\n', '      - name: Build and test the section\n        if: false\n', /steps\.7\.if: false$/],
+  ['no job', limit, `${limit}    if: false\n`, /jobs\.section\.if: false$/],
+  ['another condition of a checkout', 'if: ${{ !inputs.pinned }}', 'if: ${{ inputs.pinned }}', /steps\.1\.if/],
+  ['a build whose failure is dropped', last, `${last} || true`, /steps\.7\.run/],
+  ['a build that only prints', last, last.replace('node', 'echo node'), /steps\.7\.run/],
+  ['a job whose failure does not count', limit, `${limit}    continue-on-error: true\n`, /jobs\.section\.continue-on-error/],
+  ['a step whose failure does not count', '      - name: Build and test the section\n', '      - name: Build and test the section\n        continue-on-error: true\n', /steps\.7\.continue-on-error/],
+  ['pinned by itself', 'default: false', 'default: true', /inputs\.pinned\.default: true$/],
+  ['a section by itself', 'required: true', 'required: false\n        default: engine', /inputs\.section\.(?:default|required)/],
+  ['pinned for every caller', 'test "$CALLER" != "$SITE"', 'false', /steps\.0\.run/],
+  ['a job without the build', text.slice(text.indexOf('      - name: Build and test the section')), '', /steps\.7: missing$/],
+  // Nothing of one run comes back in another.
+  ['a cache of another action', rust, `Swatinem/rust-cache@${strange} # v2.8.1`, /steps\.5\.uses: "Swatinem/],
+  ['one more action, with a cache', `      - uses: ${rust}\n`, `      - uses: ${rust}\n      - uses: Swatinem/rust-cache@${strange} # v2.8.1\n`, /steps\.6\.uses: "Swatinem/],
+  ['a file for another run', rust, `actions/upload-artifact@${strange} # v1.0.0`, /steps\.5\.uses/],
+  ['a file for another run, by a third party', rust, `someone/upload@${strange} # v1.0.0`, /steps\.5\.uses/],
+  ['cache access to write', 'cache-mode: none', 'cache-mode: write', /jobs\.section\.cache-mode: "write"$/],
+  ['cache access to read', 'cache-mode: none', 'cache-mode: read', /jobs\.section\.cache-mode: "read"$/],
+  ['the usual cache access', '    cache-mode: none\n', '', /jobs\.section\.cache-mode: missing$/],
+  ['a cache of npm', node, '          cache: npm\n', /steps\.3\.with\.(?:cache|package-manager-cache)/],
+  ['the cache of setup-node', node, node.replace('false', 'true'), /steps\.3\.with\.package-manager-cache: true$/],
+  ['the usual cache of setup-node', node, '', /steps\.3\.with\.package-manager-cache: missing$/],
+  // An expression stands only where it was reviewed.
+  ['an input in the shell', '"$SECTION"', '${{ inputs.section }}', /steps\.7\.run/],
+  ['an input as the shell', last, `shell: \${{ inputs.section }}\n        ${last}`, /steps\.7\.shell/],
+  ['an input in a script', `      - uses: ${rust}\n`, `      - uses: actions/github-script@${strange} # v8.0.0\n        with:\n          script: \${{ inputs.section }}\n`, /steps\.5\.(?:uses|with)/],
+  ['an input as a path', 'path: project', 'path: ${{ inputs.section }}', /steps\.1\.with\.path/],
+  ['every value of github', event, "EVENT: ${{ join(github.*, ' ') }}", /steps\.0\.env\.EVENT/],
+  ['the token', event, 'EVENT: ${{ github.token }}', /steps\.0\.env\.EVENT/],
+  ['the token by another name', event, "EVENT: ${{ github['token'] }}", /steps\.0\.env\.EVENT/],
+  ['a used secret', event, 'EVENT: ${{ secrets.TOKEN }}', /steps\.0\.env\.EVENT/],
+  // Rights, triggers and machines.
+  ['a trigger with rights', 'on:\n', 'on:\n  pull_request_target:\n', /^on\.pull_request_target/],
+  ['a trigger of its own', 'on:\n', 'on:\n  pull_request:\n', /^on\.pull_request/],
+  ['a write permission', 'contents: read', 'contents: write', /^permissions\.contents: "write"$/],
+  ['one more permission', 'contents: read', 'contents: read\n  id-token: write', /^permissions\.id-token/],
+  ['every permission', 'permissions:\n  contents: read', 'permissions: write-all', /^permissions: "write-all"$/],
+  ['no permissions', 'permissions:\n  contents: read\n', '', /^permissions: missing$/],
+  ['a write permission of a job', limit, `${limit}    permissions:\n      contents: write\n`, /^jobs\.section\.permissions/],
+  ['a declared secret', '    inputs:\n', '    secrets:\n      token:\n        required: true\n    inputs:\n', /^on\.workflow_call\.secrets/],
+  ['an action at a tag', checkout, 'actions/checkout@v6.1.0', /steps\.1\.uses/],
+  ['an action at a branch', checkout, 'actions/checkout@main', /steps\.1\.uses/],
+  ['an action at a short commit', checkout, 'actions/checkout@d23441a', /steps\.1\.uses/],
+  ['an action at another commit', checkout, `actions/checkout@${strange} # v6.1.0`, /steps\.1\.uses/],
+  ['an action without its version', checkout, actions.checkout[0], /a comment has to name the version of actions\/checkout/],
+  ['an action with another version', checkout, `${actions.checkout[0]} # v7.0.0`, /a comment has to name the version of actions\/checkout/],
+  ['a token in the checkout', 'persist-credentials: false', 'persist-credentials: true', /steps\.1\.with\.persist-credentials/],
+  ['one more value for an action', 'path: project', 'path: project\n          submodules: true', /steps\.1\.with\.submodules/],
+  ['an environment', limit, `${limit}    environment: production\n`, /^jobs\.section\.environment/],
+  ['a container', limit, `${limit}    container: someone/image\n`, /^jobs\.section\.container/],
+  ['no time limit', limit, '', /^jobs\.section\.timeout-minutes: missing$/],
+  ['a machine of its own', 'runs-on: ubuntu-24.04', 'runs-on: self-hosted', /^jobs\.section\.runs-on/],
+  ['one more job', 'jobs:\n', 'jobs:\n  other:\n    runs-on: ubuntu-24.04\n    steps: []\n', /^jobs\.other/],
+  ['a variable for all', 'jobs:\n', 'env:\n  NODE_OPTIONS: --import=./x.mjs\njobs:\n', /^env/],
+]);
 assert.throws(() => mistakesInSection(text.replace('permissions:', 'permissions: write-all\npermissions:')), /no plain YAML/);
+accept(text, mistakesInSection, [
+  ['another comment', '# If the project names', '# When a project names'],
+  ['a value in quotation marks', 'path: project', 'path: "project"'],
+  ['keys in another order', '          path: site\n          persist-credentials: false\n', '          persist-credentials: false\n          path: site\n'],
+  ['a map on one line', 'permissions:\n  contents: read\n', 'permissions: { contents: read }\n'],
+  ['line ends of Windows', '\n', '\r\n'],
+]);
+
+const ci = readFileSync(join(folder, 'ci.yml'), 'utf8');
+refuse(ci, mistakes, [
+  ['ci: every value of github', '${{ github.workflow }}', "${{ join(github.*, ' ') }}", /concurrency\.group: it reads a secret or the token/],
+  ['ci: github as a whole', '${{ github.workflow }}', '${{ toJSON(github) }}', /concurrency\.group: it reads a secret or the token/],
+  ['ci: an action that nobody reviewed', rust, `someone/tool@${strange} # v1.0.0`, /is not one of the reviewed actions/],
+  ['ci: a write permission', 'contents: read', 'contents: write', /the token has to read contents/],
+  ['ci: a value in the shell', 'run: npm run commands', 'run: npm run ${{ github.head_ref }}', /a value goes into the shell/],
+]);
+accept(ci, mistakes, [['ci: another value of github', '${{ github.ref }}', '${{ github.ref_name }}']]);
 
 // The first step, as the shell of a runner runs it.
-const { run, env } = read(text).jobs.section.steps[0];
-assert.deepEqual(env, { EVENT: '${{ github.event_name }}' });
-for (const [event, status] of /** @type {const} */ ([['pull_request', 0], ['push', 0], ['schedule', 0], ['workflow_dispatch', 0],
-  ['pull_request_target', 1], ['workflow_run', 1], ['issue_comment', 1], ['', 1], ['pull_request $(exit 0)', 1]])) {
-  assert.equal(spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', run], { env: { PATH: process.env.PATH, EVENT: event } }).status, status, event);
+const [site, other] = ['owner/site', 'owner/project'];
+/** @type {[event: string, pinned: string, caller: string, status: number][]} */
+const calls = [
+  ...['pull_request', 'push', 'schedule', 'workflow_dispatch'].map(name => /** @type {[string, string, string, number]} */ ([name, 'false', other, 0])),
+  ...['pull_request_target', 'workflow_run', 'issue_comment', '', 'pull_request $(exit 0)'].map(name => /** @type {[string, string, string, number]} */ ([name, 'false', other, 1])),
+  ['pull_request', 'true', site, 0], ['pull_request', 'false', site, 0],
+  ['pull_request', 'true', other, 1], ['pull_request', '', other, 1], ['pull_request', 'true', '', 1], ['pull_request_target', 'true', site, 1],
+];
+for (const [EVENT, PINNED, CALLER, status] of calls) {
+  const said = spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', reviewed.jobs.section.steps[0].run ?? ''],
+    { env: { PATH: process.env.PATH, EVENT, PINNED, CALLER, SITE: site }, encoding: 'utf8' });
+  assert.equal(said.status, status, `${EVENT} ${PINNED} ${CALLER}`);
+  assert.equal(said.stdout.split('\n').length, status + 1, 'A refusal says why, in one line');
 }
-console.log(`The workflows only read. ${violations.length + 1} copies of section.yml with one violation each were refused`);
+console.log(`The first step of section.yml decided ${calls.length} calls`);
