@@ -6,7 +6,6 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { load } from 'cheerio';
 import { calledCommit, checkout, fetchSite, plainEnvironment, requireCheckout } from '../section.mjs';
 import { git, gitOutside } from '../src/processes.mjs';
@@ -311,10 +310,9 @@ function checkMistakes() {
   assert(!readFileSync(join(out, 'sitemap-0.xml'), 'utf8').includes('/start/before/'));
   // The links and the old book, as tests/alone.mjs reads them for a pull request, and with one heading that no entry names.
   const cwd = join(scratch, 'read');
-  mkdirSync(cwd);
-  symlinkSync(resolve('sources'), join(cwd, 'sources'));
-  symlinkSync(resolve(out), join(cwd, 'dist'));
-  const program = `const { checkReferences, readPages } = await import(${JSON.stringify(pathToFileURL(resolve('tests/references.mjs')).href)}); readPages(); checkReferences();`;
+  gitOutside(scratch, 'clone', '--quiet', resolve('.'), cwd);
+  for (const [name, target] of [['sources', 'sources'], ['node_modules', 'node_modules'], ['dist', out]]) symlinkSync(resolve(target), join(cwd, name));
+  const program = "const { checkReferences, readPages } = await import('./tests/references.mjs'); readPages(); checkReferences();";
   const read = () => spawnSync(process.execPath, ['--input-type=module', '--eval', program],
     { cwd, env: { ...plainEnvironment(process.env), DOCS_SECTION_ENGINE: revision }, encoding: 'utf8' });
   const { status: right, stderr } = read();
