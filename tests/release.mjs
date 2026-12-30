@@ -209,6 +209,8 @@ async function refusedFiles() {
   assert.equal(await restore('v1', file, at('accepted'), checksums), 2, 'The file that all others are made from is right');
   await refused('a folder that is there', () => restore('v1', file, at('accepted'), checksums), /accepted is there already/);
 
+  await refused('a folder in one that is not there', () => restore('v1', file, at('none/never'), checksums), /^The folder for \S+none\/never is not there$/);
+
   recordedAs('0'.repeat(64));
   await refused('a wrong checksum', () => restore('v1', file, at('never'), checksums), /^file\.tar is not the file of v1: its checksum is [0-9a-f]{64}, and 0{64} in this repository$/);
   await refused('a release without a checksum', () => restore('v2', file, at('never'), checksums), /^This repository has no checksum for v2, in releases\/v2\.sha256$/);
@@ -216,6 +218,8 @@ async function refusedFiles() {
     write(checksums, { 'v1.sha256': text });
     await refused(title, () => restore('v1', file, at('never'), checksums), /^releases\/v1\.sha256 has to be one line/);
   }
+  write(checksums, { 'v1.sha256': `${sha(archive())}  ${name}\n${' '.repeat(200)}` });
+  await refused('a long file for a checksum', () => restore('v1', file, at('never'), checksums), /^releases\/v1\.sha256 has more than one line$/);
   recordedAs(sha(archive()));
   truncateSync(file, mostBytes + 1);
   await refused('a file that is larger than any site', () => restore('v1', file, at('never'), checksums), /^file\.tar has \d+ bytes\. At most \d+ are possible$/);
@@ -246,6 +250,10 @@ async function refusedSites() {
   symlinkSync('index.html', at('one/link.html'));
   await refused('a link in the site', () => writeRelease('v1', at('never'), at('one')), /^link\.html is not a plain file$/);
   rmSync(at('one/link.html'));
+  write(at('one'), { 'large.bin': '' });
+  truncateSync(at('one/large.bin'), limits.file + 1);
+  await refused('a large file in the site', () => writeRelease('v1', at('never'), at('one')), /^large\.bin has 30000001 bytes\. At most 30000000 are possible$/);
+  rmSync(at('one/large.bin'));
   await refused('a folder that is there', () => writeRelease('v1', at('packed'), at('one')), /packed is there already/);
   // A name has 100 bytes in a header, and the folders in front of it 155.
   for (const [path, fits] of /** @type {[string, boolean][]} */ ([['n'.repeat(100), true], ['n'.repeat(101), false], [`${'f'.repeat(137)}/x`, true], [`${'f'.repeat(138)}/x`, false]])) {
@@ -269,7 +277,7 @@ async function refusedSites() {
   const { status, stderr } = spawnSync(process.execPath, ['release.mjs', 'pack', documentation === 'v1' ? 'v2' : 'v1', at('never')], { encoding: 'utf8' });
   assert.equal(status, 1);
   assert.match(stderr, documentation ? /^The site is that of the documentation release/ : /^The site names no documentation release/);
-  console.log(`Refused to pack ${sites.length + 7} sites, the one in dist/ too`);
+  console.log(`Refused to pack ${sites.length + 8} sites, the one in dist/ too`);
 }
 
 /** What pack() asks before it writes: is the site the one of its build.json, and does Git look at every file? */
@@ -331,7 +339,7 @@ async function releases() {
   const server = createServer((request, response) => {
     const { url = '' } = request;
     asked.push({ url, token: request.headers.authorization });
-    if (url.startsWith('/jscott3201/')) return response.writeHead(200).end(given.file);
+    if (url.startsWith('/jscott3201/')) return response.writeHead(given.file ? 200 : 404).end(given.file ?? 'Not Found');
     // An answer that sends the question elsewhere. There, everything would be right.
     if (given.status === 302 && !url.startsWith('/elsewhere')) return response.writeHead(302, { location: `/elsewhere${url}` }).end();
     const path = url.replace(/^(?:\/elsewhere)?\/repos\/jscott3201\/open-control-docs\//, '');
@@ -362,6 +370,7 @@ async function releases() {
       ['a file that is not all there', { release: { ...published, assets: [{ ...asset, state: 'starter' }] } }, /^The release v1 has no file/],
       ['a file that is too large', { release: { ...published, assets: [{ ...asset, size: mostBytes + 1 }] } }, /^open-control-docs-v1\.tar has \d+ bytes\. At most/],
       ['a download that is longer', { file: Buffer.concat([bytes, bytes]) }, /^open-control-docs-v1\.tar is larger than the \d+ bytes that GitHub names$/],
+      ['a download that is not there', { file: undefined }, /^GitHub answered 404 for open-control-docs-v1\.tar$/],
       ['a download that ends early', { file: bytes.subarray(1) }, /^open-control-docs-v1\.tar ended after \d+ of \d+ bytes$/],
     ];
     for (const [title, answer, message] of cases) {

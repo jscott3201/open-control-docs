@@ -25,14 +25,9 @@ const recorded = join(import.meta.dirname, 'releases');
 /** @param {string} release */
 const fileOf = release => `open-control-docs-${release}.tar`;
 
-/** @param {string} release */
-function requireRelease(release) {
-  ensure(/^v[1-9]\d{0,5}$/.test(release), `"${release}" is no documentation release. It has the form v1`);
-}
-
 /** @param {string} release @param {string} checksums The folder with them. */
 function checksumOf(release, checksums) {
-  requireRelease(release);
+  ensure(/^v[1-9]\d{0,5}$/.test(release), `"${release}" is no documentation release. It has the form v1`);
   const file = join(checksums, `${release}.sha256`);
   ensure(existsSync(file), `This repository has no checksum for ${release}, in releases/${release}.sha256`);
   ensure(statSync(file).size <= 200, `releases/${release}.sha256 has more than one line`);
@@ -112,7 +107,6 @@ The site around them: \`${build.builder}\` of this repository.
 /** Pack a site that is built here, once it is the one that its build.json describes.
  * @param {string} release @param {string} folder @param {string} [site] */
 export async function pack(release, folder, site = 'dist') {
-  requireRelease(release);
   builtAs(site, release);
   const { requireEveryFile, sources } = await import('./src/sources.mjs');
   for (const root of ['.', ...sources.map(source => source.root)]) if (existsSync(root)) requireEveryFile(root);
@@ -125,7 +119,6 @@ export async function pack(release, folder, site = 'dist') {
 /** Pack a site, and write its checksum and the notes of the release beside it. Whether the site is the one that its
  * build.json describes, only pack() checks. @param {string} release @param {string} folder @param {string} site */
 export async function writeRelease(release, folder, site) {
-  requireRelease(release);
   const build = builtAs(site, release);
   return intoNew(folder, async scratch => {
     const file = join(scratch, fileOf(release));
@@ -209,7 +202,6 @@ export async function fetchRelease(release, folder, { checksums = recorded, ...f
 /** Was the restored site built from the commit that the tag of its release names?
  * @param {string} release @param {string} folder The one that `restore` made. @param {From} [from] */
 export async function compare(release, folder, from = {}) {
-  requireRelease(release);
   const { builder } = builtAs(join(folder, siteFolder), release);
   const found = await ask(`git/ref/tags/${release}`, `the tag ${release}`, from);
   ensure(found, `GitHub has no tag ${release}`);
