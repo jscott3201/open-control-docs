@@ -209,7 +209,7 @@ A page has no part in how its mistakes are shown. The marks that lead to a line 
 
 ### What moved
 
-An address that was public goes on working. When a heading gets another name, or a section or a page moves or is taken out, the project adds an entry to its `docs/moved.json`, in the same pull request as the change of the text. Nothing has to change in this repository for it.
+An address that was public goes on working. When a heading gets another name, or a section or a page moves or is taken out, the project adds an entry to its `docs/moved.json`, in the same pull request as the change of the text. Nothing has to change in this repository for it. The commit of this repository that the project's workflow calls has to know the list, because an older one refuses the file as [not on the list](#the-list). So the pull request that adds the first entry moves that commit too.
 
 ```json
 [
