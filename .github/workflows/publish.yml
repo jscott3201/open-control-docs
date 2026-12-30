@@ -52,7 +52,7 @@ jobs:
         with:
           node-version: '26.14.0'
           package-manager-cache: false
-      # The token can only read. Without it, GitHub answers a machine that many share only a few times an hour.
+      # The token can only read. Without it, GitHub answers 60 questions an hour for an address, which many runners share.
       - name: Download the file of the published release
         env:
           RELEASE: ${{ inputs.release }}

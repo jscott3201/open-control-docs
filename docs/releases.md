@@ -82,7 +82,7 @@ gh workflow run publish.yml --repo jscott3201/open-control-docs --ref main -f re
 
 **To put an older release back**, start the same workflow with its name.
 
-**Which checksum counts.** The workflow reads `releases/` from the commit of `main` at which it was started, and refuses to run on another branch. The tag cannot be used, because its commit is older than the checksum. `main` is where changes are reviewed, takes only commits that passed `CI OK`, and is protected against a rewrite. To publish another file, somebody would have to replace it in the release and the checksum on `main` too. One of the two alone is refused. An old run that is started again reads its old commit, which is right as well, because no checksum ever changes.
+**Which checksum counts.** The workflow reads `releases/` from the commit of `main` at which it was started, and refuses to run on another branch. The tag cannot be used, because its commit is older than the checksum. `main` is where changes are reviewed, takes only commits that passed `CI OK`, and is protected against a rewrite, though an administrator can go around that. To publish another file, somebody would have to replace it in the release and the checksum on `main` too. One of the two alone is refused. An old run that is started again reads its old commit, which is right as well, because no checksum ever changes.
 
 **What stops it before the second job:** a name that is not of the form `v1`, a release without a checksum, a release that does not exist, a draft, a release that is not immutable, a release without the file, and every file that `restore` refuses. GitHub shows no draft to a token that can only read, so for the workflow a draft is a release that does not exist.
 
@@ -91,7 +91,7 @@ gh workflow run publish.yml --repo jscott3201/open-control-docs --ref main -f re
 These are settings, and only the owner changes them:
 
 * **Immutable releases** are on. They hold only for releases that are published after that.
-* **The rule for tags `v*`** lets only administrators create one, so an administrator publishes the release. Nobody else can move or delete such a tag.
+* **The rule for tags `v*`** lets only administrators create, move or delete one, so an administrator publishes the release. Once a release is immutable, GitHub keeps its tag as it is.
 * **GitHub Pages** has "GitHub Actions" as its source. A rehearsal does not need it.
 * **The environment `github-pages`** lets only `main` deploy. GitHub sets that when Pages is turned on. Look at it, because a branch can have another `publish.yml`, and this rule is what stops it. The environment can also ask for the owner's approval before the second job starts.
 
