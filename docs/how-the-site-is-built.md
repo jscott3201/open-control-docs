@@ -11,7 +11,7 @@
 | The texts of a section, their order, and the names of their groups | the project itself |
 | Look, header, footer, search, start page, the guide across all three, glossary | here |
 | Which version of each project the site shows | here, in `pins.json` |
-| Built site and release, with the checksum in the release and in this repository | here |
+| Built site and release, with the checksum in the release and in this repository | here, [in the release and in `releases/`](releases.md#what-belongs-to-a-release) |
 | Forwarding pages for an old address, and the command that writes them | the project that had the address |
 | The list of the old addresses with their headings, and the test of the forwarding pages against the site | here, [in `tests/`](../README.md#how-it-fits-together) |
 | The ontology's Turtle files | the ontology publishes them itself, at the addresses that they have today |
@@ -233,11 +233,13 @@ A page runs nothing: it is Markdown, not MDX, so it has no components, imports o
 * For a pull request it runs on the plain `pull_request` event, never on `pull_request_target`.
 * Its token can only read, and it gets no secrets.
 * It has no access to GitHub's cache, neither to read nor to write: `cache-mode: none`, which GitHub [enforces with the token for the cache](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#cache-mode). A job usually can write. On a pull request, that reaches only its own runs, but after a push, on a schedule and by hand it reaches those of the branch.
-* It never runs in a job that can write. The job that attaches the built site to a draft release takes the file from the build. The job that publishes takes the approved file from the release. Neither of them builds anything.
+* It never runs in a job that can write. The job that attaches the built site to a draft release takes the file from the build. The job that publishes takes the approved file from the release. Neither of them builds anything. A person attaches the file today, as [the steps](releases.md#cut-a-release) say, and `publish.yml` publishes it.
 
 `tests/workflows.mjs` holds this for `section.yml`. It has the whole workflow once more, as it was reviewed, and refuses any difference in what it reads: another trigger, permission, action, input, condition or command, and an expression in another place. So a change of the workflow changes the reviewed copy in the same pull request, where a reader sees both. Copies with one mistake each prove that the comparison finds it. The events are the choice of the calling workflow, so `section.yml` itself stops at one such as `pull_request_target`.
 
-In `ci.yml` the test compares only some parts with a reviewed copy: the workflow's `env` and `defaults`, the whole jobs `section` and `ci-ok`, and of the jobs `site` and `commands` their own settings and the step `npm run verify` or `npm run commands`, not their other steps. In `package.json` it compares the scripts `verify`, `sources`, `check`, `lint`, `build` and `test`, and refuses `preverify` and `postverify`. A step before `npm run verify` or `npm run commands` that changes `package.json`, `.npmrc`, the path or the environment is not seen. A change of a compared part changes the reviewed copy in the same pull request too. For all of `ci.yml` there are rules, such as no secret, no token and no `continue-on-error`.
+The test holds `publish.yml` in the same way, all of it: that it starts only by hand and only on `main`, that a run is a rehearsal by itself, that a real run stops when another branch than `main` could deploy, that the job with the rights for Pages has one step, and that no job builds or installs anything. Not compared are the comments, apart from the version behind each action, and what an action does at its commit. `actions/upload-pages-artifact` calls another action, at a commit that it names itself. What the commands in it do is in `release.mjs` and `src/archive.mjs`, and `tests/release.mjs` tests that. Settings of the repository, such as [the environment for Pages](releases.md#what-the-repository-needs-once), are in no file, so no test sees them.
+
+In `ci.yml` the test compares only some parts with a reviewed copy: the workflow's `env` and `defaults`, the whole jobs `section` and `ci-ok`, and of the jobs `site` and `commands` their own settings and the step `npm run verify` or `npm run commands`, not their other steps. In `package.json` it compares the scripts `verify`, `sources`, `check`, `lint`, `build` and `test`, and refuses `preverify` and `postverify`. A step before `npm run verify` or `npm run commands` that changes `package.json`, `.npmrc`, the path or the environment is not seen. A change of a compared part changes the reviewed copy in the same pull request too. For all of `ci.yml` there are rules, such as no secret, no token and no `continue-on-error`. `publish.yml` is the only workflow that has the token in a variable, and the token can only read there. One job of it can also read what GitHub knows about its workflows and environments, `actions: read`.
 
 GitHub reads a workflow with another parser than the test does. Where the two are known to differ, a line could count for GitHub and be part of a comment here. So `src/yaml.mjs` refuses such a file: one with a carriage return alone, U+0085, U+2028 or U+2029, which end a line for GitHub only, and a few rarer forms that it names. We found them by comparing it with the reader that GitHub publishes. That is no proof that there are no others. The two also compare keys in another way for a few letters, such as `ς` and `σ` or `µ` and `μ`: GitHub calls such a pair the same key and refuses the file, and the check here refuses some pairs that GitHub accepts, so neither lets one key win over another.
 
@@ -251,7 +253,7 @@ The start page leads to the three projects and has [the table of versions](#the-
 
 The footer of every page in a section names the version of its section with the release's commit, and the documentation release. If the texts come from a later commit, it says so and names that one too. A printed page has the same in its first line. The header of the Rust reference names the version and the release's commit, and nothing else, because nothing else is in it.
 
-Until there is a documentation release, the footer says `Documentation: not released`, with the commit of this repository. The job that makes a release sets `DOCS_RELEASE=v1`, and the footer says `Documentation: v1`. An empty value or another form stops the build, and so does a trial. `dist/build.json` has the number as `documentation`, and the job that packs the file for a release has to refuse a site without it. A build never starts from a changed checkout, so the commit is always the one that the pages come from. `npm run dev` says `local edits based on` in front of it.
+Until there is a documentation release, the footer says `Documentation: not released`, with the commit of this repository. The job that makes a release sets `DOCS_RELEASE=v1`, and the footer says `Documentation: v1`. An empty value or another form stops the build, and so does a trial. `dist/build.json` has the number as `documentation`, and `node release.mjs pack`, which packs the file for a release, refuses a site without it. A build never starts from a changed checkout, so the commit is always the one that the pages come from. `npm run dev` says `local edits based on` in front of it.
 
 The Rust reference is built from the engine's checkout, whose code is that of the release tag even if the texts are from a later commit. It stands under `/engine/api/`.
 
@@ -350,12 +352,12 @@ What only the pin is tested for belongs to the site and not to a text, or change
 
 Documentation releases are numbered `v1`, `v2` and so on. The number says nothing about the projects; the start page and the footer do. The order is fixed, because a published release cannot be changed:
 
-1. Create a draft release and attach the built site and its checksum. The checksum also goes into this repository, so that it can be compared with something outside the release.
+1. Create a draft release and attach the built site and its checksum. A pull request here has the checksum too, so that it can be compared with something outside the release.
 2. Download the file from the draft, and restore a test copy of the site from that file alone.
 3. The owner looks at the test copy and approves it.
-4. Publish the release, and publish the site from the same file.
+4. Publish the release, merge the pull request with the checksum, and publish the site from the same file.
 
-A correction is a new release. The older ones stay, and each of them can be restored. The full steps come with [open-control-engine#1362](https://github.com/jscott3201/open-control-engine/issues/1362).
+A correction is a new release. The older ones stay, and each of them can be restored. [Cut, check and restore a documentation release](releases.md) has the full steps, with the commands, and says what is checked.
 
 ## Not decided here
 
