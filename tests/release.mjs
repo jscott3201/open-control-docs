@@ -7,8 +7,9 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, stat
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { commands, compare, fetchRelease, requireProtection, restore, writeRelease } from '../release.mjs';
+import { commands, compare, fetchRelease, recordOf, requireProtection, restore, writeRelease } from '../release.mjs';
 import { verifyBuild } from '../rustdoc.mjs';
+import { plainEnvironment } from '../section.mjs';
 import { header, limits, listFile, mostBytes, siteFolder, writeArchive } from '../src/archive.mjs';
 import { site } from '../src/guide.mjs';
 import { git, gitOutside } from '../src/processes.mjs';
@@ -82,6 +83,8 @@ async function sameBytes() {
 
 /** The whole site as it is built, from the file alone. */
 function wholeSite() {
+  // With a build.json that nobody can read, this says so in one line.
+  recordOf('dist');
   cpSync('dist', at('copy'), { recursive: true });
   writeArchive('dist', at('site.tar'));
   writeArchive(at('copy'), at('copy.tar'));
@@ -241,7 +244,18 @@ async function refusedSites() {
     ['another number', record({ documentation: 'v2' }), /^The site is that of the documentation release v2, not v1$/],
     ['a trial', record({ trial: true }), /^The site is from a trial$/],
     ['a pull request', record({ alone: 'engine' }), /^The site is from a pull request$/],
+    ['a trial without a number', record({ documentation: undefined, trial: true }), /^The site is from a trial$/],
     ['a damaged record', '{', /^build\.json is no JSON$/],
+    ['an empty record', '', /^build\.json is no JSON$/],
+    ['a record that is too large', `${record()}${' '.repeat(100_000)}`, /^build\.json has more than 100000 bytes$/],
+    ...['null', '[]', '"build"', '{}', '{"build":null}', '{"build":[]}', '{"build":"v1"}'].map(text => /** @type {[string, string, RegExp]} */ (
+      [`the record ${text}`, text, /^build\.json does not say what the site was built from$/])),
+    // Node cannot write the second one into a message.
+    ...[1, { toString: 1 }, ['v1'], null].map(value => /** @type {[string, string, RegExp]} */ (
+      [`the number ${JSON.stringify(value)}`, record({ documentation: value }), /^build\.json: "documentation" has to be a string$/])),
+    ['a trial that is a word', record({ trial: 'no' }), /^build\.json: "trial" has to be a boolean$/],
+    ['a pull request that is a number', record({ alone: 0 }), /^build\.json: "alone" has to be a string$/],
+    ['a commit that is a list', record({ builder: [d] }), /^build\.json: "builder" has to be a string$/],
   ];
   for (const [title, text, message] of sites) {
     write(at('one'), { 'build.json': text });
@@ -276,30 +290,56 @@ async function refusedSites() {
     }
   }, /^files\.txt is empty or has no end$/);
   // The command itself, with the site that is built here. A test of a release has its number, and gets another one.
-  const { documentation } = JSON.parse(readFileSync('dist/build.json', 'utf8')).build;
-  const { status, stderr } = spawnSync(process.execPath, ['release.mjs', 'pack', documentation === 'v1' ? 'v2' : 'v1', at('never')], { encoding: 'utf8' });
+  const { build } = recordOf('dist');
+  const { status, stderr } = spawnSync(process.execPath, ['release.mjs', 'pack', build.documentation === 'v1' ? 'v2' : 'v1', at('never')], { encoding: 'utf8' });
   assert.equal(status, 1);
-  assert.match(stderr, documentation ? /^The site is that of the documentation release/ : /^The site names no documentation release/);
+  assert.match(stderr, neverReleased(build) ?? (build.documentation ? /^The site is that of the documentation release/ : /^The site names no documentation release/));
   console.log(`Refused to pack ${sites.length + 8} sites, the one in dist/ too`);
 }
 
-/** What pack() asks before it writes: is the site the one of its build.json, and does Git look at every file? */
+/** Why no number makes a release of a site: it is from a trial or from a pull request. Nothing for every other build.
+ * @param {{ trial?: boolean, alone?: string }} build */
+const neverReleased = ({ trial, alone }) => trial ? /^The site is from a trial\n$/ : alone ? /^The site is from a pull request\n$/ : undefined;
+
+/** What pack() asks before it writes: may the site be a release, is it the one of its build.json, and does Git look at
+ * every file? */
 function builtHere() {
-  /** @param {string} cwd @param {string} code */
-  const run = (cwd, code) => spawnSync(process.execPath, ['--input-type=module', '--eval', `import { pack } from './release.mjs'; ${code}`], { cwd, encoding: 'utf8' });
-  /** @param {string} folder @param {string} from */
-  const packed = (folder, from) => run('.', `await pack('v1', ${JSON.stringify(at(folder))}, ${JSON.stringify(at(from))});`);
-  // The site that is built here, as if it had been built for the release.
+  /** The message of a refusal goes to stdout. On stderr, Cargo may say that it waits for another one.
+   * @param {string} cwd @param {string} code @param {NodeJS.ProcessEnv} [env] */
+  const run = (cwd, code, env) => spawnSync(process.execPath, ['--input-type=module', '--eval',
+    `import { pack } from './release.mjs'; try { ${code} } catch (error) { console.log(error.message); process.exitCode = 1; }`], { cwd, env, encoding: 'utf8' });
+  // The site that is built here, with what another build would write into its build.json.
   cpSync('dist', at('built'), { recursive: true });
-  const built = JSON.parse(readFileSync('dist/build.json', 'utf8'));
-  writeFileSync(at('built/build.json'), JSON.stringify({ ...built, build: { ...built.build, documentation: 'v1' } }));
-  const right = packed('built-packed', 'built');
-  assert.equal(right.status, 0, right.stderr);
-  writeFileSync(at('built/index.html'), 'another page');
-  const wrong = packed('never', 'built');
-  assert.equal(wrong.status, 1);
-  assert.match(wrong.stderr, /Stale output/, 'A page that was changed after the build was packed');
-  for (const path of ['built', 'built-packed']) rmSync(at(path), { recursive: true });
+  const built = recordOf('dist');
+  const { trial, alone, ...plain } = built.build;
+  /** @param {string} title @param {object} build @param {RegExp} [message] Without one, the site has to be packed. */
+  const packed = (title, build, message) => {
+    writeFileSync(at('built/build.json'), JSON.stringify({ ...built, build }));
+    const before = tree(work);
+    const { status, stdout, stderr } = run('.', `await pack('v1', ${JSON.stringify(at('built-packed'))}, ${JSON.stringify(at('built'))});`);
+    assert.equal(status, message ? 1 : 0, `${title}: ${stdout || stderr || 'was packed'}`);
+    if (message) {
+      assert.match(stdout, message, title);
+      assert.deepEqual(tree(work), before, `${title}: something was left behind`);
+    } else rmSync(at('built-packed'), { recursive: true });
+  };
+  const numbered = { ...plain, documentation: 'v1' };
+  // These are the same for every build, so a build of the pin shows what the test asks of a trial and of a pull request.
+  for (const [from, mark] of /** @type {[string, { trial?: boolean, alone?: string }][]} */ ([['a trial', { trial: true }], ['a pull request', { alone: 'engine' }]])) {
+    packed(`dist/ as if from ${from}`, { ...plain, ...mark }, neverReleased(mark));
+    packed(`dist/ as if from ${from}, with a number`, { ...numbered, ...mark }, neverReleased(mark));
+  }
+  packed('dist/ without a number', { ...plain, documentation: undefined }, /^The site names no documentation release\. Build it with DOCS_RELEASE=v1\n$/);
+  if (trial || alone) {
+    // Its own mark is what the first look finds. Without it, the site is still not the one that this build makes.
+    packed('dist/ with a number', { ...built.build, documentation: 'v1' }, neverReleased(built.build));
+    packed('dist/ with a number and without its mark', numbered, trial ? /^A documentation release cannot be built from a trial\n/ : /^A documentation release cannot be built from a pull request\n/);
+  } else {
+    packed('dist/ with a number', numbered);
+    writeFileSync(at('built/index.html'), 'another page');
+    packed('dist/ with a page that was changed after the build', numbered, /^Stale output\n/);
+  }
+  rmSync(at('built'), { recursive: true });
 
   // Git calls a checkout clean although such a file is changed. A clone has no packages, so it gets no further than this.
   const clone = at('clone');
@@ -312,7 +352,8 @@ function builtHere() {
   git(own, 'add', 'file.txt');
   /** @type {[root: string, file: string, where: string][]} */
   const files = [[clone, 'README.md', 'this repository'], [own, 'file.txt', 'sources/engine']];
-  const pack = () => run(clone, "await pack('v1', '../never');").stderr;
+  // The clone is not the build that is tested here, so it does not get what that one was told.
+  const pack = () => run(clone, "await pack('v1', '../never');", plainEnvironment(process.env)).stdout;
   assert.doesNotMatch(pack(), /Git does not look/);
   for (const [root, file, where] of files) {
     for (const mark of ['assume-unchanged', 'skip-worktree']) {
@@ -324,7 +365,8 @@ function builtHere() {
     }
   }
   rmSync(clone, { recursive: true });
-  console.log('Refused to pack a site with a page that changed after the build, and a checkout with a file that Git does not look at');
+  console.log(`Refused to pack the built site as one from a trial, from a pull request and without a number, and a checkout with a file that Git does not look at. ${
+    trial || alone ? `This one is from a ${trial ? 'trial' : 'pull request'}, so it was refused with a number too` : 'With a number it was packed, and refused with a page that changed after the build'}`);
 }
 
 async function releases() {

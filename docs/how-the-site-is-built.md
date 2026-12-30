@@ -51,7 +51,7 @@ A correction to the texts of a released version is a pull request into that bran
   DOCS_TRIAL_ENGINE=<full commit> npm run build
   ```
 
-  This works in a normal checkout of this repository, with nothing taken out of it first. The first lines of the output say `TRIAL` and name the commit. Every check but the one for the branch holds in a trial too. `npm test` and `npm run preview` need the same variable in front, or they refuse the site that was built. CI refuses the variable. `dist/build.json` has the entry `"trial": true`, which tells a copy of that site from the real one. The pages themselves do not say that they are from a trial.
+  This works in a normal checkout of this repository, with nothing taken out of it first. The first lines of the output say `TRIAL` and name the commit. Every check but the one for the branch holds in a trial too. `npm test` and `npm run preview` need the same variable in front, or they refuse the site that was built. On a trial, `npm test` tests the pages as it does at the pin, and that `node release.mjs pack` refuses the site; only a build without a trial shows that `pack` takes a site, and refuses it once a page was changed. CI refuses the variable. `dist/build.json` has the entry `"trial": true`, which tells a copy of that site from the real one. The pages themselves do not say that they are from a trial.
 
 This command lists each file of the texts that differs from the release, with its page:
 
@@ -342,7 +342,7 @@ A pull request in a project can only be held to what is true of any text, or to 
 | The release and the content id of the library that the engine's README names, compared with the guide | no | yes |
 | Colours, fonts, keyboard, search and its order, reading without scripts, the way from the guide into the Rust reference and back | no | yes |
 | The order in which the crates of the Rust reference are built | worked out from Cargo | compared with a reviewed list |
-| A release, its tag and its corrected texts | no, a pull request has none | yes |
+| A release, its tag, its corrected texts, and the file that the site is packed into | no, a pull request has none | yes |
 
 What only the pin is tested for belongs to the site and not to a text, or changes together with this repository. A mistake there cannot reach a reader: nothing is published before the pin moves, and the pull request that moves it runs all of it.
 
