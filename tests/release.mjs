@@ -304,9 +304,10 @@ const neverReleased = ({ trial, alone }) => trial ? /^The site is from a trial\n
 /** What pack() asks before it writes: may the site be a release, is it the one of its build.json, and does Git look at
  * every file? */
 function builtHere() {
-  /** @param {string} cwd @param {string} code @param {NodeJS.ProcessEnv} [env] */
+  /** The message of a refusal goes to stdout. On stderr, Cargo may say that it waits for another one.
+   * @param {string} cwd @param {string} code @param {NodeJS.ProcessEnv} [env] */
   const run = (cwd, code, env) => spawnSync(process.execPath, ['--input-type=module', '--eval',
-    `import { pack } from './release.mjs'; try { ${code} } catch (error) { console.error(error.message); process.exitCode = 1; }`], { cwd, env, encoding: 'utf8' });
+    `import { pack } from './release.mjs'; try { ${code} } catch (error) { console.log(error.message); process.exitCode = 1; }`], { cwd, env, encoding: 'utf8' });
   // The site that is built here, with what another build would write into its build.json.
   cpSync('dist', at('built'), { recursive: true });
   const built = recordOf('dist');
@@ -315,10 +316,10 @@ function builtHere() {
   const packed = (title, build, message) => {
     writeFileSync(at('built/build.json'), JSON.stringify({ ...built, build }));
     const before = tree(work);
-    const { status, stderr } = run('.', `await pack('v1', ${JSON.stringify(at('built-packed'))}, ${JSON.stringify(at('built'))});`);
-    assert.equal(status, message ? 1 : 0, `${title}: ${stderr || 'was packed'}`);
+    const { status, stdout, stderr } = run('.', `await pack('v1', ${JSON.stringify(at('built-packed'))}, ${JSON.stringify(at('built'))});`);
+    assert.equal(status, message ? 1 : 0, `${title}: ${stdout || stderr || 'was packed'}`);
     if (message) {
-      assert.match(stderr, message, title);
+      assert.match(stdout, message, title);
       assert.deepEqual(tree(work), before, `${title}: something was left behind`);
     } else rmSync(at('built-packed'), { recursive: true });
   };
@@ -352,7 +353,7 @@ function builtHere() {
   /** @type {[root: string, file: string, where: string][]} */
   const files = [[clone, 'README.md', 'this repository'], [own, 'file.txt', 'sources/engine']];
   // The clone is not the build that is tested here, so it does not get what that one was told.
-  const pack = () => run(clone, "await pack('v1', '../never');", plainEnvironment(process.env)).stderr;
+  const pack = () => run(clone, "await pack('v1', '../never');", plainEnvironment(process.env)).stdout;
   assert.doesNotMatch(pack(), /Git does not look/);
   for (const [root, file, where] of files) {
     for (const mark of ['assume-unchanged', 'skip-worktree']) {
