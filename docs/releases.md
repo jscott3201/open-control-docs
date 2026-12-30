@@ -35,7 +35,7 @@ The example is `v1`. All commands run in the clone from step 1.
 
    **Take a new clone, and never one that was used before.** That is an instruction, and no command checks it. When `verify` and `pack` run, `node_modules/` and `sources/` have to be there, so neither can tell whether they were there before. A check can only stand in front of `npm ci`, in a job that builds releases, and there is none yet. Git makes a clone only in a new or empty folder.
 
-   `pack` refuses a site that has no release number, has another one or is from a trial, and a `dist/` that no longer matches its `build.json`. It also refuses a checkout, here or in `sources/`, in which Git was told not to look at a file (`--assume-unchanged`, `--skip-worktree`), because a change of that file shows nowhere. The new folder has the file, its checksum and `notes.md`.
+   `pack` refuses a site that is from a trial or from a pull request, has no release number or has another one, and a `dist/` that no longer matches its `build.json`. It also refuses a checkout, here or in `sources/`, in which Git was told not to look at a file (`--assume-unchanged`, `--skip-worktree`), because a change of that file shows nowhere. The new folder has the file, its checksum and `notes.md`.
 2. **Create the draft.** It names the full commit from step 1. Otherwise GitHub would tag the commit that `main` has on the day of publication.
 
    ```sh
