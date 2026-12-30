@@ -1,0 +1,94 @@
+# Publishes the site of a documentation release to GitHub Pages, from the file that is attached to the release.
+# Started by hand, with the name of a published release. An older name restores that release.
+# docs/releases.md says when.
+#
+# Nothing is built here. The first job can only read: it downloads the file, checks it against the checksum in this
+# repository, and unpacks it with what comes with Node. Only the second one can write to Pages, and all it does is hand
+# over what the first one checked. tests/workflows.mjs has the whole file once more, as it was reviewed. A
+# change here changes it there too, and says why.
+name: publish
+
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: The documentation release to publish, such as v1
+        type: string
+        required: true
+      rehearsal:
+        description: Check everything and stop before GitHub Pages. Take the mark out to publish
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+# Two runs at a time could end in the wrong order. A run that has started to publish ends.
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: check the file of the release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    cache-mode: none
+    steps:
+      # A run takes this file and the checksums from the branch that it is started on. Only main is reviewed.
+      - name: Refuse another branch than main
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          if test "$REF" != refs/heads/main; then
+            echo "Start this workflow on main. The checksums of other branches are not reviewed"; exit 1
+          fi
+      # The commit of main at which the run was started, and not the tag, which cannot have its own checksum.
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26.14.0'
+          package-manager-cache: false
+      # The token can only read. Without it, GitHub answers a machine that many share only a few times an hour.
+      - name: Download the file of the published release
+        env:
+          RELEASE: ${{ inputs.release }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node release.mjs fetch "$RELEASE" "$RUNNER_TEMP/download"
+      - name: Check it and unpack the site
+        env:
+          RELEASE: ${{ inputs.release }}
+        run: node release.mjs restore "$RELEASE" "$RUNNER_TEMP/download/open-control-docs-$RELEASE.tar" "$RUNNER_TEMP/restored"
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: ${{ runner.temp }}/restored/open-control-docs
+      - name: Say what happens with it
+        env:
+          RELEASE: ${{ inputs.release }}
+          REHEARSAL: ${{ inputs.rehearsal }}
+        run: |
+          if test "$REHEARSAL" = false; then
+            echo "The file of $RELEASE is checked. The next job publishes it." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "The file of $RELEASE is checked. **Nothing is published**, because this run is a rehearsal." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  publish:
+    name: publish it
+    needs: check
+    if: ${{ !inputs.rehearsal }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    cache-mode: none
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

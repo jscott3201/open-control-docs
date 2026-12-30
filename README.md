@@ -49,6 +49,15 @@ It reads from the project's workflow which commit of this repository to use, and
 
 `CHECK_EXTERNAL=1` also requests every link that leaves the site, and `DOCS_SCREENSHOTS=<folder>` saves pictures of the pages. Both belong in front of `npm test`.
 
+## Release the site, and restore it
+
+The public site comes from a file that is attached to a release of this repository, and never from a new build. [Cut, check and restore a documentation release](docs/releases.md) has the steps. To show the site of a release from its file alone, without a build or a network:
+
+```sh
+node release.mjs restore v1 open-control-docs-v1.tar ../v1-restored
+python3 -m http.server --bind 127.0.0.1 --directory ../v1-restored
+```
+
 ## Edit
 
 `npm run dev` shows an edit at once. It has no search and no Rust reference. Run `npm run sources` once before it.
@@ -104,6 +113,8 @@ git ls-remote https://github.com/jscott3201/open-control-engine 'refs/tags/v0.14
 | `src/declarations.mjs` | The line of an item in a source file, for a link of a chapter such as `../src/frame.rs#prepare` |
 | `assemble.mjs` | Gives each chapter its address, and copies the files that go with it |
 | `rustdoc.mjs` | The Rust reference and `build.json` |
+| `release.mjs`, `src/archive.mjs`, `releases/` | Pack the built site into the file of a release, download it and restore the site; the form of that file; the checksum of each release |
+| `.github/workflows/publish.yml` | Publishes the file of a release to GitHub Pages, by hand |
 | `src/theme/` | Colours, type and fonts |
 | `tests/` | The checks of the built site. `tests/alone.mjs` has those for one section of a pull request, and `npm test` those at the pin. `tests/references.mjs` and `tests/sweep.mjs` belong to both. |
 
