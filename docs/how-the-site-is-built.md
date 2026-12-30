@@ -51,7 +51,7 @@ A correction to the texts of a released version is a pull request into that bran
   DOCS_TRIAL_ENGINE=<full commit> npm run build
   ```
 
-  This works in a normal checkout of this repository, with nothing taken out of it first. The first lines of the output say `TRIAL` and name the commit. Every check but the one for the branch holds in a trial too. `npm test` and `npm run preview` need the same variable in front, or they refuse the site that was built. On a trial, `npm test` tests the pages as at the pin, and that `node release.mjs pack` refuses the site; only a build without a trial shows that `pack` takes a site, and refuses it once a page was changed. CI refuses the variable. `dist/build.json` has the entry `"trial": true`, which tells a copy of that site from the real one. The pages themselves do not say that they are from a trial.
+  This works in a normal checkout of this repository, with nothing taken out of it first. The first lines of the output say `TRIAL` and name the commit. Every check but the one for the branch holds in a trial too. `npm test` and `npm run preview` need the same variable in front, or they refuse the site that was built. On a trial, `npm test` tests the pages as it does at the pin, and that `node release.mjs pack` refuses the site; only a build without a trial shows that `pack` takes a site, and refuses it once a page was changed. CI refuses the variable. `dist/build.json` has the entry `"trial": true`, which tells a copy of that site from the real one. The pages themselves do not say that they are from a trial.
 
 This command lists each file of the texts that differs from the release, with its page:
 
