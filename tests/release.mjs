@@ -7,7 +7,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, stat
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { compare, fetchRelease, requireProtection, restore, writeRelease } from '../release.mjs';
+import { commands, compare, fetchRelease, requireProtection, restore, writeRelease } from '../release.mjs';
 import { verifyBuild } from '../rustdoc.mjs';
 import { header, limits, listFile, mostBytes, siteFolder, writeArchive } from '../src/archive.mjs';
 import { site } from '../src/guide.mjs';
@@ -157,6 +157,9 @@ async function refusedFiles() {
     ['a file twice in the list', archive({ list: [...good.list, good.list[1]] }), /^files\.txt:3: open-control-docs\/index\.html is there twice or not in its order$/],
     ['two names that differ in capitals', archive({ list: [line(build, record()), line(`${siteFolder}Index.html`, 'x'), line(start, 'start')].sort(byPath) }), /Index\.html and open-control-docs\/index\.html need the same place|index\.html and open-control-docs\/Index\.html need the same place/],
     ['two folders that differ in capitals', archive({ list: [...good.list, line(`${siteFolder}a/x`, ''), line(`${siteFolder}a-b`, ''), line(`${siteFolder}A/y`, '')].sort(byPath) }), /^open-control-docs\/a\/x and open-control-docs\/A\/y need the same place on some machines$/],
+    // Between the file A and the folder a, the plain order of the paths has a-b. Only the order of the folders brings the two together.
+    ['a file and a folder that differ in capitals, with another name between them', archive({ list: [...good.list, line(`${siteFolder}A`, ''), line(`${siteFolder}a-b`, ''), line(`${siteFolder}a/b`, '')].sort(byPath) }), /^open-control-docs\/A and open-control-docs\/a\/b need the same place on some machines$/],
+    ['more folders than a site can have', archive({ list: [...good.list, ...Array.from({ length: limits.folders / 10 }, (_, index) => line(`${siteFolder}${`f${index}/`.repeat(11)}x`, ''))].sort(byPath) }), /^The list needs more than 5000 folders\. At most that many are possible$/],
     ['a file with the name of a folder', archive(also(`${start}/x`)), /^open-control-docs\/index\.html and open-control-docs\/index\.html\/x need the same place on some machines$/],
     // The name in two forms of Unicode: neither can stand there, so there are never two.
     ...['\u00e9', 'e\u0301'].map(letter => /** @type {[string, Buffer, RegExp]} */ (['a letter outside of ASCII', archive({ list: [...good.list, line(`${siteFolder}${letter}.html`, 'x')] }), letters])),
@@ -424,7 +427,22 @@ async function releases() {
     }
     give({});
     await requireProtection(github);
-    console.log(`Refused ${tags.length + 1} tags, and ${protections.length} settings of the environment for GitHub Pages`);
+
+    // The two commands that the workflow runs for these questions. Each has to ask GitHub and to refuse on its answer:
+    // without the question, the command would print that all is well.
+    const real = globalThis.fetch;
+    globalThis.fetch = (input, init) => real(String(input).replace('https://api.github.com', address), init);
+    try {
+      give({ environment: undefined });
+      await refused('the command protection without an environment', () => commands.protection.run(), /^There is no environment github-pages\./);
+      assert.deepEqual(asked.map(({ url }) => url), ['/repos/jscott3201/open-control-docs/environments/github-pages']);
+      give({ tag: { object: { type: 'commit', sha: a } } });
+      await refused('the command compare with a tag at another commit', () => commands.compare.run('v1', at('downloaded')), /^The tag v1 names the commit a{40}, and the site was built from the commit d{40}$/);
+      assert.deepEqual(asked.map(({ url }) => url), ['/repos/jscott3201/open-control-docs/git/ref/tags/v1']);
+    } finally {
+      globalThis.fetch = real;
+    }
+    console.log(`Refused ${tags.length + 1} tags, and ${protections.length} settings of the environment for GitHub Pages, also by the two commands`);
   } finally {
     server.close();
   }

@@ -224,8 +224,9 @@ export async function requireProtection(from = {}) {
   ensure(rules?.total_count === 1 && names[0] === 'branch main', `Not only main can deploy to GitHub Pages, but: ${names.join(', ') || 'nothing'}. ${byHand}`);
 }
 
-/** @type {Record<string, { form: string, run: (...args: string[]) => Promise<void> }>} */
-const commands = {
+/** What the command line knows. A test runs these too: a command that no longer asks would say that all is well.
+ * @type {Record<string, { form: string, run: (...args: string[]) => Promise<void> }>} */
+export const commands = {
   pack: {
     form: '<release> <new folder>',
     async run(release, folder) {

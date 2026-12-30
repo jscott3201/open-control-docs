@@ -21,8 +21,9 @@ export const listFile = 'files.txt';
 
 /** About ten times what the site has today: 1,900 files with 49 MB, the largest with 3 MB, and a list of 270 kB.
  * GitHub Pages shows no site of more than 1 GB. A larger site needs a larger number here, in a pull request. A path has
- * at most the length that a header can hold. The longest has 97 today. */
-export const limits = { path: 256, files: 20_000, file: 30_000_000, total: 500_000_000, list: 4_000_000 };
+ * at most the length that a header can hold. The longest has 97 today. The folders have a limit of their own, about
+ * twenty times the 215 of today: without it, a list within the other limits could ask for a million of them. */
+export const limits = { path: 256, files: 20_000, folders: 5_000, file: 30_000_000, total: 500_000_000, list: 4_000_000 };
 const block = 512;
 /** The largest file that can hold a site within the limits: each entry has a header and at most one block of
  * filling, and two empty blocks are the end. */
@@ -56,6 +57,18 @@ function requirePlaces(paths) {
       const same = one[depth] === other[depth] && (depth + 1 < one.length) === (depth + 1 < other.length);
       if (!same) stop([`${one.join('/')} and ${other.join('/')} need the same place on some machines`]);
     }
+  }
+}
+
+/** Do the paths need more folders than a site can have? Each folder is counted once, and the count stops at the limit,
+ * so the time and the memory grow with the list only. @param {string[]} paths */
+function requireFolders(paths) {
+  const folders = new Set();
+  for (const path of paths) {
+    for (let end = path.lastIndexOf('/'); end > 0 && !folders.has(path.slice(0, end)); end = path.lastIndexOf('/', end - 1)) {
+      folders.add(path.slice(0, end));
+    }
+    ensure(folders.size <= limits.folders, `The list needs more than ${limits.folders} folders. At most that many are possible`);
   }
 }
 
@@ -101,6 +114,7 @@ function readList(text) {
     before = path;
     return { path, size: Number(size), sha256 };
   });
+  requireFolders(files.map(({ path }) => path));
   requirePlaces(files.map(({ path }) => path));
   const total = files.reduce((sum, { size }) => sum + size, 0);
   ensure(total <= limits.total, `The files have ${total} bytes together. At most ${limits.total} are possible`);

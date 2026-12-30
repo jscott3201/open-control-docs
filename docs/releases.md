@@ -90,6 +90,12 @@ gh release delete v1 --repo jscott3201/open-control-docs
 gh pr close release/v1-checksum --repo jscott3201/open-control-docs --delete-branch
 ```
 
+**If something is wrong after step 6,** the number is used up. That is the case when one of the answers of step 6 is another one, and when the copy is rejected after all. Close the pull request with the checksum and do not merge it: `main` then never has the checksum, so no run can publish that release. Leave the release as it is, and start again at step 1 with the next number. GitHub's documentation says that the tag of an immutable release cannot be used again, also after the release is deleted.
+
+```sh
+gh pr close release/v1-checksum --repo jscott3201/open-control-docs --delete-branch
+```
+
 ## Publish the site
 
 The workflow [`publish.yml`](../.github/workflows/publish.yml) takes the name of a published release. Start it on `main`, first as a rehearsal, which is what it does unless you say otherwise:
@@ -172,6 +178,6 @@ Refused are:
 * **A file that is not in the list, is missing or stands in another place than there**, and one with another size or checksum.
 * **A header that is not, byte for byte, the one that `pack` writes**, and anything between the files or behind them.
 * **A site whose `build.json` names another documentation release.**
-* **Too much:** more than 20,000 files, 30 MB in one, 500 MB together or 4 MB in the list. That is about ten times what the site has today, and half of what [GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits) takes. The limits stand in `src/archive.mjs`. The files go through memory in pieces of 1 MB. The list is there as a whole, and what is made of it grows with its size only: the worst list that we could make within the limits took 0.3 seconds, and 260 MB for the whole program.
+* **Too much:** more than 20,000 files, 5,000 folders, 30 MB in one file, 500 MB together or 4 MB in the list. That is about ten times what the site has today, and half of what [GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits) takes. The limits stand in `src/archive.mjs`. The files go through memory in pieces of 1 MB. The list is there as a whole, and what is made of it grows with its size only: the worst list that we could make within the limits took 0.3 seconds, and 260 MB for the whole program.
 
 `pack` reads its own file in the same way before it is done. `tests/release.mjs` tries each of these refusals, and restores the built site in a process without a network and without other programs.
