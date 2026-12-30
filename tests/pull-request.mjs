@@ -300,7 +300,7 @@ function checkMistakes() {
   // What moved leads on, from the chapter, from the page that prints all of them, and from a page that is gone.
   for (const path of ['docs/architecture.html', 'print.html']) {
     const $ = load(readFileSync(join(out, 'engine', path)));
-    assert.deepEqual($('main p.moved').map((_, e) => [[e.attribs.id, $(e).find('a').attr('href'), $(e).find('a').text()]]).get(), ['the-crate-map', '/open-control-docs/engine/explore/design/#crates', 'Crates'], path);
+    assert.deepEqual($('main p.moved').map((_, e) => [e.attribs.id, $(e).find('a').attr('href'), $(e).find('a').text()]).get(), ['the-crate-map', '/open-control-docs/engine/explore/design/#crates', 'Crates'], path);
   }
   assert.equal(load(readFileSync(join(out, 'engine/start/before/index.html')))('link[rel=canonical]').attr('href'), 'https://jscott3201.github.io/open-control-docs/engine/start/install/');
   assert(!readFileSync(join(out, 'sitemap-0.xml'), 'utf8').includes('/start/before/'));
