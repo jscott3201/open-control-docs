@@ -52,6 +52,8 @@ site-search [data-open-modal] > kbd { display: none !important; }
 .reference th, .reference td { min-width: 9rem; vertical-align: top; }
 /* Where a section stands now, for a reader who came to its old address without scripts. */
 .moved:not(:target) { display: none; }
+.moved { margin: 0; padding: 1rem var(--sl-content-pad-x) 0; }
+.moved a { color: var(--sl-color-text-accent); }
 /* The book's diagrams are drawn for a white ground, in either theme. */
 .reference img { background: #fff; border-radius: .1875rem; }
 .chapter-links { display: flex; gap: .5rem 1.25rem; flex-wrap: wrap; font-size: .92rem; }
