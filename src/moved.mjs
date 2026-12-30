@@ -18,11 +18,11 @@ import { findFile, readText } from './names.mjs';
 /** The pages of a section, by their files, with their addresses. @typedef {ReadonlyMap<string, string>} Pages */
 
 /** The longest page of the engine has some 170 headings. */
-export const limits = { bytes: 200_000, entries: 1000, reason: 300, address: 500 };
+export const limits = { bytes: 200_000, entries: 1000, reason: 300, address: 500, path: 150 };
 const kinds = ['renamed', 'moved', 'gone'];
 /** The path of a page below its section, such as /start/install/ or /docs/architecture.html, and a heading. There is no
- * place in it for a scheme, a host, a query, an escaped letter or `..`. */
-const form = /^(\/(?:[\w-]+(?:\.[\w-]+)*\/)*(?:[\w-]+(?:\.[\w-]+)*\.html)?)(?:#([\w-]+))?$/;
+ * place in it for a scheme, a host, a query, an escaped letter or `..`. A folder is not called .html, which is a page. */
+const form = /^(?!.*\.html\/)(\/(?:\w[\w-]*(?:\.[\w-]+)*\/)*(?:\w[\w-]*(?:\.[\w-]+)*\.html)?)(?:#([\w-]+))?$/;
 /** What the site makes from the chapters, beside the pages of the project's list. */
 const made = ['/quickstart.html', '/toc.html', '/print.html'];
 
@@ -53,9 +53,11 @@ export function readEntries(data, source, pages, isOwn = false) {
     ensure(!known.has(key), `${entry.at}: this address is there twice`);
     known.set(key, entry);
   });
-  for (const { at, from, to } of known.values()) {
+  for (const { at, from } of known.values()) {
     if (from.id) ensure(pages.has(from.page) || known.has(keyOf(from.page)), `${at}: the section has no page ${from.address}. If the whole page moved or is gone, it needs an entry without a heading too`);
     else ensure(!pages.has(from.page), `${at}: the section still has this page`);
+  }
+  for (const { at, from, to } of known.values()) {
     if (!to) continue;
     const way = follow(from, known);
     ensure(!way.loop, `${at}: leads in a loop: ${way.text}`);
@@ -82,7 +84,7 @@ function readEntry(value, place, own) {
   /** @param {unknown} text @param {string} name @returns {Place} */
   const read = (text, name) => {
     const [, address, id] = typeof text === 'string' && text.length <= limits.address && form.exec(text) || [];
-    require(address, `"${name}" has to be an address in the section, such as /start/install/ or /docs/architecture.html#the-crate-map`);
+    require(address && address.length <= limits.path, `"${name}" has to be an address in the section, such as /start/install/ or /docs/architecture.html#the-crate-map`);
     require(!address.startsWith('/api/'), `"${name}" is below /api/, which belongs to the Rust reference`);
     return { address, page: fileOf(address), id };
   };

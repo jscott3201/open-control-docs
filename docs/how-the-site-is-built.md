@@ -92,7 +92,7 @@ For a project without a pin, such as the ontology today, the table says "No vers
 
 ## What a project hands over
 
-Two things, both in its folder `docs/`: a list, `docs/site.json`, and the pages, in plain Markdown. A mistake in either stops the build, with the page and the line.
+Two things, both in its folder `docs/`: a list, `docs/site.json`, and the pages, in plain Markdown. A mistake in either stops the build, with the page and the line. Once a page or a heading has changed its address, there is [a second list](#what-moved), `docs/moved.json`.
 
 ### The list
 
@@ -132,7 +132,7 @@ Two things, both in its folder `docs/`: a list, `docs/site.json`, and the pages,
 
 `label` and `description` are text: no Markdown and no names. The title of a page is its first line.
 
-Every file in `docs/` stands in the list once. A file named `.gitattributes` cannot stand there at all: Git reads it when it writes the other files, so the texts could differ from the commit. The build refuses a file that is missing in the folder or in the list, a file, an address or a field that is there twice, a path that leads out of `docs/`, a link in place of a file, and any field that is not in this table.
+Every file in `docs/` stands in the list once, apart from the two lists themselves. A file named `.gitattributes` cannot stand there at all: Git reads it when it writes the other files, so the texts could differ from the commit. The build refuses a file that is missing in the folder or in the list, a file, an address or a field that is there twice, a path that leads out of `docs/`, a link in place of a file, and any field that is not in this table.
 
 ### A page
 
@@ -206,6 +206,46 @@ A parser that works like a browser's reads the rendered page, because a search i
 2. **At the end**, on the HTML that a reader gets. The rules for an author still hold everywhere, except in the parts that the site adds: a code block's frame with its copy button, and the link beside a heading. They stand in elements with a class that the first check refuses to an author, and each has a short list of its own. A copy button can copy only lines that its block shows.
 
 A page has no part in how its mistakes are shown. The marks that lead to a line have a new random key for each page, and `src/mistakes.mjs` writes every message on one line, without control characters. GitHub would read a line that starts with `::` as a command, and `##[` anywhere in a line. Messages about the engine's chapters and its landing page take the same way. What does not: the output of the project's own programs, such as its documentation script and Cargo, and what the tests print when a chapter fails. A page shows at most 100 mistakes, and a long message loses its middle.
+
+### What moved
+
+An address that was public goes on working. When a heading gets another name, or a section or a page moves or is taken out, the project adds an entry to its `docs/moved.json`, in the same pull request as the change of the text. Nothing has to change in this repository for it.
+
+```json
+[
+  { "kind": "renamed", "from": "/docs/architecture.html#the-crate-map", "to": "/docs/architecture.html#crates",
+    "reason": "A shorter name" },
+  { "kind": "moved", "from": "/docs/architecture.html#embeddability-posture", "to": "/explore/design/#where-it-runs",
+    "reason": "The guide explains this now" },
+  { "kind": "gone", "from": "/docs/benchmarks.html#runs",
+    "reason": "The records are in the repository, and no reader used them here" }
+]
+```
+
+| Field | What it says |
+| -- | -- |
+| `kind` | `renamed`: a heading has another name on the same page. `moved`: a heading, or a whole page, stands on another page. `gone`: nothing has the text any more. |
+| `from` | The old address in the project's section, as the site had it: the path of the page, and the heading behind `#`. Without a heading it is the whole page. |
+| `to` | Where it leads now, written in the same way, with or without a heading. A heading that is `gone` can go without `to`, and then leads to the top of its page. With `to`, it leads to what a reader should read instead. |
+| `reason` | Why, in one line of at most 300 characters, for whoever reads the list later. No page shows it. |
+
+* **A heading that has not moved needs no entry**, and one for it is refused.
+* **A page that is gone** needs an entry without a heading. Each of its headings leads to the same name on the new page. One that is not there, or has to lead somewhere else, needs an entry of its own. If the entry of the page names a heading, an unknown one leads there too.
+* **The page that prints all chapters** has the headings of all of them, so a heading that leaves a chapter often needs a second entry, from `/print.html#…`. Where two chapters have a heading of the same name, the second one ends in `-1` there.
+* **An entry counts for every address that the section had**: one of the old book, and one that only a documentation release had. The test knows all pages and headings of the old book, in `tests/old-book.json`, and stops at one that is lost without an entry. It has no such list of what a documentation release had beside them, so there the author has to think of the entry.
+* **Entries stay.** An entry leads to the place itself and never to an address that is forwarded again. So when a place moves twice, the older entry changes with it.
+
+The build refuses, each with one line that names the entry: a field or a kind that is not in this table, a missing reason, an old address that is there twice, a new one with no such page or heading, one that is forwarded again, a loop, and an entry for a page or a heading that is still there. An address can only lead to a page of the same section, and not into the Rust reference. It has letters, digits, `_`, `-` and single dots, so it holds no scheme, no host, no `..` and no script. The list has at most 1,000 entries and 200,000 bytes. `npm run dev` checks everything but the headings, and forwards nothing.
+
+What a reader sees, who comes to an old address:
+
+* **On the same page**, the browser goes to the new heading or to the top, because the page has the old name there. That needs no script.
+* **On another page**, a short script goes there at once, and "back" leads to where the reader came from. Without scripts, a browser stays on the old page and shows one line at its top that says where the section is, with a link. Nobody else sees that line.
+* **At a page that is gone**, there is a small page that leads on, with or without scripts. Without them, the heading in the address counts for nothing, because only a script can read it.
+
+The script compares what stands behind `#` with the old names on the page, and does nothing else with it. For a name that it does not know, it does nothing, and the browser shows the page from its top. Only the small page of a page that is gone hands an unknown name on, to an address that is written in that page. The new addresses come from the page and never from what stands behind `#`.
+
+The pages at the addresses of the old book are fixed. They lead to the same path here, and from there these entries lead on. `src/moved.mjs` has two entries of its own, for texts of the engine from before it had such a list. They do nothing while the old heading is there or if the engine's list has the same old address.
 
 ### The engine and the library
 
@@ -331,7 +371,8 @@ A pull request in a project can only be held to what is true of any text, or to 
 | Check | In a project's pull request | Here, at the pin |
 | -- | -- | -- |
 | The list, the pages, the chapters, their names, links and HTML, as described above | yes | yes |
-| Every link, heading, picture and file of the built section; every address and heading of the old book | yes | yes |
+| Every link, heading, picture and file of the built section; every address and heading of the old book, also where an entry of `docs/moved.json` leads on | yes | yes |
+| Each kind of entry in `docs/moved.json`, followed in a browser with and without scripts | no, the test moves something itself | yes |
 | The pages that forward the old addresses, also in a browser | no, they are the same for every text | yes |
 | Each chapter compared with its Markdown: headings, tables, code, links; the order of the chapters with that of the engine's old book, in its `scripts/docs/stage.py` | yes | yes |
 | Drafts stay off the site and design notes out of the search; code in a table stays text | yes | yes |
@@ -346,7 +387,7 @@ A pull request in a project can only be held to what is true of any text, or to 
 
 What only the pin is tested for belongs to the site and not to a text, or changes together with this repository. A mistake there cannot reach a reader: nothing is published before the pin moves, and the pull request that moves it runs all of it.
 
-`tests/pull-request.mjs` plants a mistake of each kind in the pinned texts: a link to no file, to no heading and to no page of another section, an unknown name, a file that is not in the list, in it twice or only in it, and a path in `{{file: …}}` and `{{include: …}}` that is not there. Each has to stop the build with a message that names the file.
+`tests/pull-request.mjs` plants a mistake of each kind in the pinned texts: a link to no file, to no heading and to no page of another section, an unknown name, a file that is not in the list, in it twice or only in it, a path in `{{file: …}}` and `{{include: …}}` that is not there, and an entry of `docs/moved.json` that leads to no page, to no heading or from a heading that is still there. Each has to stop the build with a message that names the file.
 
 ## Releases
 

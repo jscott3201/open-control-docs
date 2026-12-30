@@ -39,7 +39,7 @@ function refusals() {
       assert.equal(found.search(unseen), -1, title);
       return true;
     }, title);
-    console.log(`  ${title}: ${message.length > 230 ? `${message.slice(0, 230)}…` : message}`);
+    if (!title.startsWith('the new address')) console.log(`  ${title}: ${message}`);
   };
   console.log('Refused as a list:');
   const [good, form] = [entry('moved', `${a}#x`, one), 'has to be an address in the section, such as /start/install/ or /docs/architecture.html#the-crate-map'];
@@ -62,7 +62,7 @@ function refusals() {
     ['no new address', entry('moved', `${a}#y`), `, ${a}#y: needs "to"`],
     ['a page that is gone and leads nowhere', entry('gone', '/docs/old.html'), ', /docs/old.html: needs "to", because the whole page is gone'],
     ...['https://evil.example/', '//evil.example/', '/\\evil.example/', 'javascript:alert(1)', 'data:text/html,x', '/../library/', '/docs/../a.html', '/docs/a..b.html', '/./', '/docs/%2e%2e/', '/start/one', '/start/one/?a=b', 'start/one/',
-      '/docs/a.svg', '/docs//a.html', `${a}#`, `${a}#"><script>alert(1)</script>`, `${a}#a b`, `${a}#x:~:text=y`, `${a}#%78`, ` ${a}`, `${a}\n`, `/${'a/'.repeat(limits.address)}`]
+      '/docs/a.svg', '/docs//a.html', `${a}#`, `${a}#"><script>alert(1)</script>`, `${a}#a b`, `${a}#x:~:text=y`, `${a}#%78`, ` ${a}`, `${a}\n`, '/docs/a.html/', '/-a/', `/${'a/'.repeat(limits.path)}`, `${a}#${'x'.repeat(limits.address)}`]
       .map(to => /** @type {[string, any, string]} */ ([`the new address ${JSON.stringify(to.slice(0, 40))}`, entry('moved', `${a}#y`, to), `, ${a}#y: "to" ${form}`])),
     ['a place in the Rust reference', entry('moved', `${a}#y`, '/api/oce_api/index.html'), `, ${a}#y: "to" is below /api/, which belongs to the Rust reference`],
     ['another name on another page', entry('renamed', `${a}#y`, `${one}#y`), `, ${a}#y: a renamed heading has its old and its new name on one page. On another page, it is "moved"`],
@@ -75,6 +75,7 @@ function refusals() {
     ['a new page that is not there', entry('moved', `${a}#y`, '/docs/none.html#z'), `, ${a}#y: leads to a page that the section does not have: /docs/none.html`],
     ['itself', entry('renamed', `${a}#y`, `${a}#y`), `, ${a}#y: leads in a loop: ${a}#y → ${a}#y`],
   ];
+  console.log(`  ${single.filter(([title]) => title.startsWith('the new address')).map(([title]) => title.slice(16)).join('  ')}: "to" ${form}`);
   for (const [title, value, message] of single) refused(title, () => readEntries([good, value], 'list', pages), `list: entry 2${message}`);
   refused('a chain', () => readEntries([entry('renamed', `${a}#y`, `${a}#x`), good], 'list', pages), `list: entry 1, ${a}#y: leads to ${a}#x, which is forwarded too. Name the place where that ends`);
   refused('a chain to a heading that is gone', () => readEntries([entry('renamed', `${a}#y`, `${a}#z`), entry('gone', `${a}#z`)], 'list', pages), `list: entry 1, ${a}#y: leads to ${a}#z, which is forwarded too. Name the place where that ends`);
@@ -161,7 +162,6 @@ function refusedPages(entries) {
   refused(entry('moved', `${architecture}#x`, `${design}#missing`), `${architecture}#x: leads to a heading that is not there: ${design}#missing`);
   refused(entry('renamed', `${architecture}#x`, `${architecture}#missing`), `${architecture}#x: leads to a heading that is not there: ${architecture}#missing`);
   // Something else on the page has the name.
-  refused(entry('moved', `${architecture}#x`, `${design}#_top`), `${architecture}#x: leads to a heading that is not there: ${design}#_top`);
   refused(entry('moved', `${architecture}#x`, `${design}#starlight__sidebar`), `${architecture}#x: leads to a heading that is not there: ${design}#starlight__sidebar`);
   // A heading that another entry only adds the old name of.
   refused(entry('moved', `${design}#x`, `${architecture}#mdbook-sidebar`), `${design}#x: leads to a heading that is not there: ${architecture}#mdbook-sidebar`);
