@@ -113,7 +113,7 @@ git ls-remote https://github.com/jscott3201/open-control-engine 'refs/tags/v0.14
 | `src/declarations.mjs` | The line of an item in a source file, for a link of a chapter such as `../src/frame.rs#prepare` |
 | `assemble.mjs` | Gives each chapter its address, and copies the files that go with it |
 | `rustdoc.mjs` | The Rust reference and `build.json` |
-| `release.mjs`, `src/archive.mjs`, `releases/` | Pack the built site into the file of a release, download it and restore the site; the form of that file; the checksum of each release |
+| `release.mjs`, `src/archive.mjs`, `releases/` | Pack the built site into the file of a release, download it, restore the site and compare it with the tag; the form of that file; the checksum of each release |
 | `.github/workflows/publish.yml` | Publishes the file of a release to GitHub Pages, by hand |
 | `src/theme/` | Colours, type and fonts |
 | `tests/` | The checks of the built site. `tests/alone.mjs` has those for one section of a pull request, and `npm test` those at the pin. `tests/references.mjs` and `tests/sweep.mjs` belong to both. |

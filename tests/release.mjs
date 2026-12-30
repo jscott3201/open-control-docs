@@ -7,10 +7,11 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, stat
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { fetchRelease, pack, restore } from '../release.mjs';
+import { compare, fetchRelease, requireProtection, restore, writeRelease } from '../release.mjs';
 import { verifyBuild } from '../rustdoc.mjs';
 import { header, limits, listFile, mostBytes, siteFolder, writeArchive } from '../src/archive.mjs';
 import { site } from '../src/guide.mjs';
+import { git, gitOutside } from '../src/processes.mjs';
 
 const work = mkdtempSync(join(tmpdir(), 'release-'));
 /** @param {string} name */
@@ -56,9 +57,9 @@ async function sameBytes() {
   write(at('other/checkout'), Object.fromEntries(Object.entries(pages).reverse()));
   const touched = spawnSync('sh', ['-c', 'chmod -R go= . && touch -t 200102030405 index.html && mkdir -p nothing'], { cwd: at('other/checkout') });
   assert.equal(touched.status, 0);
-  const packed = await pack('v1', at('packed'), at('one'));
-  await pack('v1', at('packed-again'), at('one'));
-  await pack('v1', at('packed-elsewhere'), at('other/checkout'));
+  const packed = await writeRelease('v1', at('packed'), at('one'));
+  await writeRelease('v1', at('packed-again'), at('one'));
+  await writeRelease('v1', at('packed-elsewhere'), at('other/checkout'));
   assert.deepEqual(tree(at('packed-again')), tree(at('packed')));
   assert.deepEqual(tree(at('packed-elsewhere')), tree(at('packed')));
   // Also on another machine and with another Node. A change here changes the form of the file: the files of older
@@ -135,20 +136,28 @@ async function refusedFiles() {
   const also = path => ({ list: [...good.list, line(path, 'x')], entries: [...good.entries, Buffer.concat([forged(path, 1), filled('x')])] });
   /** An entry that is no plain file, in the place of the start page. @param {string} kind @param {string} [target] */
   const instead = (kind, target) => archive({ entries: [good.entries[0], forged(start, 0, kind, target)] });
+  /** The order that the list has to have. @param {string} one @param {string} other */
+  const byPath = (one, other) => one.slice(65).split(' ')[1] < other.slice(65).split(' ')[1] ? -1 : 1;
+  /** A size in the header that is none. @param {string} text */
+  const sized = text => { const bytes = Buffer.from(header(start, 5)); bytes.write(text, 124, 'latin1'); return archive({ entries: [good.entries[0], bytes] }); };
   const letters = /^"[^]+" is no path for a file of the site/;
   const changed = archive();
   changed.write('START', changed.lastIndexOf('start'));
   /** @type {[title: string, file: Buffer, message: RegExp][]} */
   const files = [
     ['a changed file', changed, /^open-control-docs\/index\.html has another checksum than in the list$/],
-    ['a missing file', archive({ entries: good.entries.slice(0, 1) }), /^The list has files that are not there: open-control-docs\/index\.html$/],
-    ['an extra file', archive({ entries: [...good.entries, entry(`${siteFolder}extra.html`, 'x')] }), /^open-control-docs\/extra\.html is not in the list of the file$/],
+    ['a missing file', archive({ entries: good.entries.slice(1) }), /^open-control-docs\/index\.html stands where the list has open-control-docs\/build\.json$/],
+    ['a missing file at the end', archive({ entries: good.entries.slice(0, 1) }), /^The file ends before open-control-docs\/index\.html, which is in the list$/],
+    ['an extra file', archive({ entries: [...good.entries, entry(`${siteFolder}extra.html`, 'x')] }), /^open-control-docs\/extra\.html is behind the last file of the list$/],
+    ['an extra file in front', archive({ entries: [entry(`${siteFolder}extra.html`, 'x'), ...good.entries] }), /^open-control-docs\/extra\.html stands where the list has open-control-docs\/build\.json$/],
+    ['another order than the list has', archive({ entries: [...good.entries].reverse() }), /^open-control-docs\/index\.html stands where the list has/],
+    ['a list in another order', archive({ list: [...good.list].reverse(), entries: [...good.entries].reverse() }), /^files\.txt:2: open-control-docs\/build\.json is there twice or not in its order$/],
     ['a size that differs', archive({ list: [good.list[0], line(start, 'start', 6)] }), /^open-control-docs\/index\.html has 5 bytes, and 6 in the list$/],
-    ['a file twice', archive({ entries: [...good.entries, good.entries[1]] }), /^open-control-docs\/index\.html is in the file twice$/],
-    ['a file twice in the list', archive({ list: [...good.list, good.list[1]] }), /^open-control-docs\/index\.html is in the list twice$/],
-    ['two names that differ in capitals', archive(also(`${siteFolder}Index.html`)), /index\.html and open-control-docs\/Index\.html are the same place/],
-    ['two folders that differ in capitals', archive({ list: [...good.list, line(`${siteFolder}a/x`, ''), line(`${siteFolder}A/y`, '')] }), /open-control-docs\/a\/ and open-control-docs\/A\/ are the same place/],
-    ['a file with the name of a folder', archive(also(`${start}/x`)), /index\.html and open-control-docs\/index\.html\/ are the same place/],
+    ['a file twice', archive({ entries: [...good.entries, good.entries[1]] }), /^open-control-docs\/index\.html is behind the last file of the list$/],
+    ['a file twice in the list', archive({ list: [...good.list, good.list[1]] }), /^files\.txt:3: open-control-docs\/index\.html is there twice or not in its order$/],
+    ['two names that differ in capitals', archive({ list: [line(build, record()), line(`${siteFolder}Index.html`, 'x'), line(start, 'start')].sort(byPath) }), /Index\.html and open-control-docs\/index\.html need the same place|index\.html and open-control-docs\/Index\.html need the same place/],
+    ['two folders that differ in capitals', archive({ list: [...good.list, line(`${siteFolder}a/x`, ''), line(`${siteFolder}a-b`, ''), line(`${siteFolder}A/y`, '')].sort(byPath) }), /^open-control-docs\/a\/x and open-control-docs\/A\/y need the same place on some machines$/],
+    ['a file with the name of a folder', archive(also(`${start}/x`)), /^open-control-docs\/index\.html and open-control-docs\/index\.html\/x need the same place on some machines$/],
     // The name in two forms of Unicode: neither can stand there, so there are never two.
     ...['\u00e9', 'e\u0301'].map(letter => /** @type {[string, Buffer, RegExp]} */ (['a letter outside of ASCII', archive({ list: [...good.list, line(`${siteFolder}${letter}.html`, 'x')] }), letters])),
     ...['../x', `${siteFolder}../../x`, '/tmp/x', 'C:/x', 'C:\\x', '..\\x', `${siteFolder}.git/config`, `${siteFolder}a//x`, `${siteFolder}./x`, `${siteFolder}-x`, `${siteFolder}a/`, `${siteFolder}a b`, `${siteFolder}a\u001bx`]
@@ -169,15 +178,22 @@ async function refusedFiles() {
     ['an empty list', archive({ list: [], entries: [] }), /^files\.txt is empty or has no end$/],
     ['a list without an end', archive({ list: [good.list.join('').trimEnd()] }), /^files\.txt is empty or has no end$/],
     ['a damaged list', archive({ list: [good.list[0], `${sha('')} -1 ${start}\n`] }), /^files\.txt:2: a line has a checksum, a size and a path$/],
-    ['a file that ends early', archive().subarray(0, -1100), /^The file ends in the middle of an entry$/],
-    ['a file without an end', archive({ tail: Buffer.alloc(0) }), /^The file ends in the middle of an entry$/],
+    ['a file that ends early', archive().subarray(0, -1100), /^The file ends in the middle of open-control-docs\/index\.html$/],
+    ['a file that ends in a header', archive().subarray(0, -1600), /^The file ends in the middle of the header behind open-control-docs\/build\.json$/],
+    ['a file of a few bytes', Buffer.from('x'), /^The file ends in the middle of its first header$/],
+    ['a size that is none', sized('-1\0'), /^open-control-docs\/index\.html: "-1" is no size$/],
+    ['a size in another form', sized('\x80'), /^open-control-docs\/index\.html: "\\u\{80\}0*5" is no size$/],
+    ['a file without an end', archive({ tail: Buffer.alloc(0) }), /^The file ends in the middle of its end, which is two empty blocks$/],
     ['something behind the end', archive({ tail: Buffer.concat([end, Buffer.from('x')]) }), /^There is something behind the end of the file$/],
     ['something in the end', archive({ tail: Buffer.concat([Buffer.alloc(1023), Buffer.from('x')]) }), /^There is something behind the last file, where nothing can be$/],
     ['something in the filling', archive({ entries: [good.entries[0], Buffer.concat([header(start, 5), Buffer.from('start'), Buffer.alloc(506), Buffer.from('x')])] }), /^There is something behind open-control-docs\/index\.html, where/],
+    ['something behind the list', Buffer.concat([entry(listFile, good.list.join('')).subarray(0, -1), Buffer.from('x'), ...good.entries, end]), /^There is something behind files\.txt, where nothing can be$/],
+    ['a long path', archive({ list: [...good.list, line(`${siteFolder}${'a/'.repeat(50_000)}x`, '')] }), /: the path has 100019 characters\. At most 256 are possible$/],
+    ['a large record', archive({ list: [line(build, `${record()}${' '.repeat(100_000)}`)], entries: [entry(build, `${record()}${' '.repeat(100_000)}`)] }), /^build\.json has more than 100000 bytes$/],
     ['a large file', archive({ entries: [header(start, limits.file + 1)] }), /index\.html has 30000001 bytes\. At most 30000000 are possible$/],
     ['a large list', Buffer.concat([header(listFile, limits.list + 1), end]), /^files\.txt has 4000001 bytes\. At most 4000000 are possible$/],
-    ['many files', archive({ list: Array.from({ length: limits.files + 1 }, (_, index) => line(`${siteFolder}${index}`, '')) }), /^The list has 20001 files\. At most 20000 are possible$/],
-    ['many bytes together', archive({ list: Array.from({ length: 17 }, (_, index) => line(`${siteFolder}${index}`, '', limits.file)) }), /^The files have 510000000 bytes together\. At most 500000000 are possible$/],
+    ['many files', archive({ list: Array.from({ length: limits.files + 1 }, (_, index) => line(`${siteFolder}${1e5 + index}`, '')) }), /^The list has 20001 files\. At most 20000 are possible$/],
+    ['many bytes together', archive({ list: Array.from({ length: 17 }, (_, index) => line(`${siteFolder}${10 + index}`, '', limits.file)) }), /^The files have 510000000 bytes together\. At most 500000000 are possible$/],
     ['the site of another release', archive({ list: [line(build, record({ documentation: 'v2' }))], entries: [entry(build, record({ documentation: 'v2' }))] }), /^The site is that of the documentation release v2, not v1$/],
     ['a site without its record', archive({ list: good.list.slice(1), entries: good.entries.slice(1) }), /^The site has no build\.json$/],
   ];
@@ -222,53 +238,126 @@ async function refusedSites() {
   ];
   for (const [title, text, message] of sites) {
     write(at('one'), { 'build.json': text });
-    await refused(title, () => pack('v1', at('never'), at('one')), message);
+    await refused(title, () => writeRelease('v1', at('never'), at('one')), message);
   }
   write(at('one'), { 'build.json': record(), '.hidden': '' });
-  await refused('a hidden file', () => pack('v1', at('never'), at('one')), /^"open-control-docs\/\.hidden" is no path/);
+  await refused('a hidden file', () => writeRelease('v1', at('never'), at('one')), /^"open-control-docs\/\.hidden" is no path/);
   rmSync(at('one/.hidden'));
   symlinkSync('index.html', at('one/link.html'));
-  await refused('a link in the site', () => pack('v1', at('never'), at('one')), /^link\.html is not a plain file$/);
+  await refused('a link in the site', () => writeRelease('v1', at('never'), at('one')), /^link\.html is not a plain file$/);
   rmSync(at('one/link.html'));
-  await refused('a folder that is there', () => pack('v1', at('packed'), at('one')), /packed is there already/);
+  await refused('a folder that is there', () => writeRelease('v1', at('packed'), at('one')), /packed is there already/);
+  // A name has 100 bytes in a header, and the folders in front of it 155.
+  for (const [path, fits] of /** @type {[string, boolean][]} */ ([['n'.repeat(100), true], ['n'.repeat(101), false], [`${'f'.repeat(137)}/x`, true], [`${'f'.repeat(138)}/x`, false]])) {
+    write(at('one'), { [path]: '' });
+    if (fits) await writeRelease('v1', at('long'), at('one'));
+    else await refused('a name that is too long', () => writeRelease('v1', at('never'), at('one')), /: the path is too long for a tar file$/);
+    rmSync(at('long'), { recursive: true, force: true });
+    rmSync(at(`one/${path.split('/')[0]}`), { recursive: true });
+  }
+  // Only the look at the finished file sees this one.
+  mkdirSync(at('empty'));
+  await refused('a site without files', () => {
+    try {
+      writeArchive(at('empty'), at('empty.tar'));
+    } finally {
+      rmSync(at('empty.tar'));
+    }
+  }, /^files\.txt is empty or has no end$/);
   // The command itself, with the site that is built here. A test of a release has its number, and gets another one.
   const { documentation } = JSON.parse(readFileSync('dist/build.json', 'utf8')).build;
   const { status, stderr } = spawnSync(process.execPath, ['release.mjs', 'pack', documentation === 'v1' ? 'v2' : 'v1', at('never')], { encoding: 'utf8' });
   assert.equal(status, 1);
   assert.match(stderr, documentation ? /^The site is that of the documentation release/ : /^The site names no documentation release/);
-  console.log(`Refused to pack ${sites.length + 4} sites, the one in dist/ too`);
+  console.log(`Refused to pack ${sites.length + 7} sites, the one in dist/ too`);
+}
+
+/** What pack() asks before it writes: is the site the one of its build.json, and does Git look at every file? */
+function builtHere() {
+  /** @param {string} cwd @param {string} code */
+  const run = (cwd, code) => spawnSync(process.execPath, ['--input-type=module', '--eval', `import { pack } from './release.mjs'; ${code}`], { cwd, encoding: 'utf8' });
+  /** @param {string} folder @param {string} from */
+  const packed = (folder, from) => run('.', `await pack('v1', ${JSON.stringify(at(folder))}, ${JSON.stringify(at(from))});`);
+  // The site that is built here, as if it had been built for the release.
+  cpSync('dist', at('built'), { recursive: true });
+  const built = JSON.parse(readFileSync('dist/build.json', 'utf8'));
+  writeFileSync(at('built/build.json'), JSON.stringify({ ...built, build: { ...built.build, documentation: 'v1' } }));
+  const right = packed('built-packed', 'built');
+  assert.equal(right.status, 0, right.stderr);
+  writeFileSync(at('built/index.html'), 'another page');
+  const wrong = packed('never', 'built');
+  assert.equal(wrong.status, 1);
+  assert.match(wrong.stderr, /Stale output/, 'A page that was changed after the build was packed');
+  for (const path of ['built', 'built-packed']) rmSync(at(path), { recursive: true });
+
+  // Git calls a checkout clean although such a file is changed. A clone has no packages, so it gets no further than this.
+  const clone = at('clone');
+  gitOutside('.', 'clone', '--quiet', '.', clone);
+  cpSync('release.mjs', join(clone, 'release.mjs'));
+  cpSync('src', join(clone, 'src'), { recursive: true });
+  write(clone, { 'dist/build.json': record(), 'sources/engine/file.txt': 'x' });
+  const own = join(clone, 'sources/engine');
+  gitOutside(own, 'init', '--quiet');
+  git(own, 'add', 'file.txt');
+  /** @type {[root: string, file: string, where: string][]} */
+  const files = [[clone, 'README.md', 'this repository'], [own, 'file.txt', 'sources/engine']];
+  const pack = () => run(clone, "await pack('v1', '../never');").stderr;
+  assert.doesNotMatch(pack(), /Git does not look/);
+  for (const [root, file, where] of files) {
+    for (const mark of ['assume-unchanged', 'skip-worktree']) {
+      git(root, 'update-index', `--${mark}`, file);
+      writeFileSync(join(root, file), 'changed');
+      assert.equal(git(root, 'status', '--porcelain', file), root === own ? `A  ${file}` : '', 'Git sees the change');
+      assert(pack().includes(`Git does not look for changes of these files in ${where}: ${file}. Start from a new clone`), `${file} with ${mark} was accepted`);
+      git(root, 'update-index', `--no-${mark}`, file);
+    }
+  }
+  rmSync(clone, { recursive: true });
+  console.log('Refused to pack a site with a page that changed after the build, and a checkout with a file that Git does not look at');
 }
 
 async function releases() {
   const bytes = archive();
   recordedAs(sha(bytes));
   const asset = { name, state: 'uploaded', size: bytes.length };
-  const published = { tag_name: 'v1', draft: false, immutable: true, assets: [{ ...asset, name: `${name}.sha256` }, asset] };
-  /** @type {{ status: number, release: unknown, file: Buffer }} */
+  const published = { tag_name: 'v1', draft: false, prerelease: false, immutable: true, assets: [{ ...asset, name: `${name}.sha256` }, asset] };
+  const environment = { deployment_branch_policy: { protected_branches: false, custom_branch_policies: true } };
+  const rules = { total_count: 1, branch_policies: [{ name: 'main', type: 'branch' }] };
+  const usual = { status: 200, release: published, file: bytes, tag: { object: { type: 'commit', sha: d } }, environment, rules };
+  /** @type {{ [name in keyof typeof usual]: any }} */
   let given;
   /** @type {{ url?: string, token?: string }[]} */
   let asked = [];
   const server = createServer((request, response) => {
-    asked.push({ url: request.url, token: request.headers.authorization });
-    if (request.url?.startsWith('/repos/')) response.writeHead(given.status).end(JSON.stringify(given.release));
-    else response.writeHead(200).end(given.file);
+    const { url = '' } = request;
+    asked.push({ url, token: request.headers.authorization });
+    if (url.startsWith('/jscott3201/')) return response.writeHead(200).end(given.file);
+    // An answer that sends the question elsewhere. There, everything would be right.
+    if (given.status === 302 && !url.startsWith('/elsewhere')) return response.writeHead(302, { location: `/elsewhere${url}` }).end();
+    const path = url.replace(/^(?:\/elsewhere)?\/repos\/jscott3201\/open-control-docs\//, '');
+    const answer = { 'releases/tags/v1': given.release, 'git/ref/tags/v1': given.tag, 'environments/github-pages': given.environment, 'environments/github-pages/deployment-branch-policies': given.rules }[path];
+    response.writeHead(answer ? given.status === 302 ? 200 : given.status : 404).end(JSON.stringify(answer ?? {}));
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', () => resolve(undefined)));
   const address = `http://127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (server.address()).port}`;
+  const github = { api: address, web: address, token: 'only-for-the-api' };
+  /** @param {Partial<typeof given>} answer */
+  const give = answer => { given = { ...usual, ...answer }; asked = []; };
   /** @param {Partial<typeof given>} answer @param {string} [release] */
   const from = (answer, release = 'v1') => {
-    given = { status: 200, release: published, file: bytes, ...answer };
-    asked = [];
-    return fetchRelease(release, at('download'), { checksums, api: address, web: address, token: 'only-for-the-api' });
+    give(answer);
+    return fetchRelease(release, at('download'), { checksums, ...github });
   };
   try {
     /** @type {[title: string, answer: Partial<typeof given>, message: RegExp][]} */
     const cases = [
       ['a draft', { release: { ...published, draft: true } }, /^v1 is a draft and not published$/],
-      ['an unknown release, or a draft that GitHub does not show', { status: 404, release: {} }, /^GitHub has no published release v1 in jscott3201\/open-control-docs\. A draft is not published$/],
+      ['an unknown release, or a draft that GitHub does not show', { release: undefined }, /^GitHub has no published release v1 in jscott3201\/open-control-docs\. A draft is not published$/],
       ['a release that can change', { release: { ...published, immutable: false } }, /^v1 is not immutable, so its file could be replaced$/],
+      ['a prerelease', { release: { ...published, prerelease: true } }, /^v1 is a prerelease, and a documentation release is none$/],
       ['another release', { release: { ...published, tag_name: 'v2' } }, /^GitHub answered with another release than v1$/],
       ['an error of GitHub', { status: 403 }, /^GitHub answered 403 for the release v1$/],
+      ['an answer from another address', { status: 302 }, /^GitHub answered 302 for the release v1$/],
       ['a release without the file', { release: { ...published, assets: [published.assets[0]] } }, /^The release v1 has no file open-control-docs-v1\.tar$/],
       ['a file that is not all there', { release: { ...published, assets: [{ ...asset, state: 'starter' }] } }, /^The release v1 has no file/],
       ['a file that is too large', { release: { ...published, assets: [{ ...asset, size: mostBytes + 1 }] } }, /^open-control-docs-v1\.tar has \d+ bytes\. At most/],
@@ -288,6 +377,45 @@ async function releases() {
     ]);
     assert.equal(await restore('v1', at(`download/${name}`), at('downloaded'), checksums), 2);
     console.log(`Refused ${cases.length + 1} releases:\n${cases.map(([title]) => `  ${title}`).join('\n')}\n  a release without a checksum`);
+
+    /** @type {[title: string, answer: Partial<typeof given>, message: RegExp][]} */
+    const tags = [
+      ['a tag at another commit', { tag: { object: { type: 'commit', sha: a } } }, /^The tag v1 names the commit a{40}, and the site was built from the commit d{40}$/],
+      ['a tag with a text of its own', { tag: { object: { type: 'tag', sha: d } } }, /^The tag v1 names the tag d{40}, and/],
+      ['no tag', { tag: undefined }, /^GitHub has no tag v1$/],
+    ];
+    for (const [title, answer, message] of tags) {
+      give(answer);
+      await refused(title, () => compare('v1', at('downloaded'), github), message);
+    }
+    give({});
+    assert.equal(await compare('v1', at('downloaded'), github), d);
+    assert.deepEqual(asked, [{ url: '/repos/jscott3201/open-control-docs/git/ref/tags/v1', token: 'Bearer only-for-the-api' }]);
+    await refused('the site of another release', () => compare('v2', at('downloaded'), github), /^The site is that of the documentation release v1, not v2$/);
+
+    /** @param {...[type: string, name: string]} all */
+    const only = (...all) => ({ rules: { total_count: all.length, branch_policies: all.map(([type, name]) => ({ type, name })) } });
+    /** @type {[title: string, answer: Partial<typeof given>, message: RegExp][]} */
+    const protections = [
+      ['no environment', { environment: undefined }, /^There is no environment github-pages\. An administrator sets that by hand/],
+      // What GitHub makes of an environment that a workflow names first.
+      ['an environment without a rule', { environment: { deployment_branch_policy: null } }, /^Any branch, or any protected one, can deploy/],
+      ['every protected branch', { environment: { deployment_branch_policy: { protected_branches: true, custom_branch_policies: false } } }, /^Any branch, or any protected one, can deploy/],
+      ['one more branch', only(['branch', 'main'], ['branch', 'other']), /^Not only main can deploy to GitHub Pages, but: branch main, branch other\./],
+      ['one more branch that is not listed', { rules: { ...rules, total_count: 2 } }, /^Not only main can deploy/],
+      ['another branch', only(['branch', '*']), /^Not only main can deploy to GitHub Pages, but: branch \*\./],
+      ['a tag with the name of the branch', only(['tag', 'main']), /^Not only main can deploy to GitHub Pages, but: tag main\./],
+      ['no branch', only(), /but: nothing\./],
+      ['no answer about the rules', { rules: undefined }, /but: nothing\./],
+      ['an error of GitHub', { status: 403 }, /^GitHub answered 403 for the environment github-pages$/],
+    ];
+    for (const [title, answer, message] of protections) {
+      give(answer);
+      await refused(title, () => requireProtection(github), message);
+    }
+    give({});
+    await requireProtection(github);
+    console.log(`Refused ${tags.length + 1} tags, and ${protections.length} settings of the environment for GitHub Pages`);
   } finally {
     server.close();
   }
@@ -298,6 +426,7 @@ try {
   wholeSite();
   await refusedFiles();
   await refusedSites();
+  builtHere();
   await releases();
 } finally {
   rmSync(work, { recursive: true });

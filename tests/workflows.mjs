@@ -133,6 +133,7 @@ const reviewedPublish = {
   jobs: {
     check: {
       name: 'check the file of the release', 'runs-on': 'ubuntu-24.04', 'timeout-minutes': 20, 'cache-mode': 'none',
+      permissions: { contents: 'read', actions: 'read' },
       steps: [
         {
           name: 'Refuse another branch than main', env: { REF: '${{ github.ref }}' },
@@ -145,6 +146,10 @@ fi
         { uses: actions.checkout[0], with: { ref: '${{ github.sha }}', 'persist-credentials': false } },
         { uses: actions.node[0], with: { 'node-version': '26.14.0', 'package-manager-cache': false } },
         {
+          name: 'Refuse to publish while another branch than main could', if: '${{ !inputs.rehearsal }}',
+          env: { GITHUB_TOKEN: '${{ github.token }}' }, run: 'node release.mjs protection',
+        },
+        {
           name: 'Download the file of the published release',
           env: { RELEASE: '${{ inputs.release }}', GITHUB_TOKEN: '${{ github.token }}' },
           run: 'node release.mjs fetch "$RELEASE" "$RUNNER_TEMP/download"',
@@ -152,6 +157,11 @@ fi
         {
           name: 'Check it and unpack the site', env: { RELEASE: '${{ inputs.release }}' },
           run: 'node release.mjs restore "$RELEASE" "$RUNNER_TEMP/download/open-control-docs-$RELEASE.tar" "$RUNNER_TEMP/restored"',
+        },
+        {
+          name: 'Compare its commit with the tag',
+          env: { RELEASE: '${{ inputs.release }}', GITHUB_TOKEN: '${{ github.token }}' },
+          run: 'node release.mjs compare "$RELEASE" "$RUNNER_TEMP/restored"',
         },
         { uses: actions.pagesFile[0], with: { path: '${{ runner.temp }}/restored/open-control-docs' } },
         {
@@ -173,9 +183,10 @@ fi
     },
   },
 };
-/** What publish.yml has and no other workflow can: the job with the rights for Pages, and the token that can only
- * read, for the question whether the release is published. */
-const onlyInPublish = ['the job publish has other permissions', 'jobs.check.steps.3.env.GITHUB_TOKEN: it reads a secret or the token'];
+/** What publish.yml has and no other workflow can: a job that can read the rule for Pages, the one with the rights for
+ * Pages, and the token that can only read, for three questions to GitHub. */
+const onlyInPublish = ['the job check has other permissions', 'the job publish has other permissions',
+  ...[3, 4, 6].map(step => `jobs.check.steps.${step}.env.GITHUB_TOKEN: it reads a secret or the token`)];
 
 /** The parts of ci.yml that decide whether a green `CI OK` says anything. */
 const reviewedChecks = {
@@ -443,7 +454,8 @@ accept(text, mistakesInSection, [
 
 const publish = readFileSync(join(folder, 'publish.yml'), 'utf8');
 assert.deepEqual(mistakesInPublish(publish), []);
-const [hold, job, pages] = ['    if: ${{ !inputs.rehearsal }}\n', '    needs: check\n', `${actions.pages[0]} # v5.0.1`];
+const job = '    needs: check\n';
+const [hold, pages] = [`${job}    if: \${{ !inputs.rehearsal }}\n`, `${actions.pages[0]} # v5.0.1`];
 const unpack = 'run: node release.mjs restore "$RELEASE" "$RUNNER_TEMP/download/open-control-docs-$RELEASE.tar" "$RUNNER_TEMP/restored"';
 refuse(publish, mistakesInPublish, [
   // Only by hand, only from main, and a rehearsal unless someone says otherwise.
@@ -458,25 +470,28 @@ refuse(publish, mistakesInPublish, [
   ['publish: the checksums of the tag', 'ref: ${{ github.sha }}', 'ref: ${{ inputs.release }}', /^jobs\.check\.steps\.1\.with\.ref/],
   ['publish: a run that ends another one', 'cancel-in-progress: false', 'cancel-in-progress: true', /^concurrency\.cancel-in-progress/],
   // A rehearsal publishes nothing, and nothing is published that the first job did not check.
-  ['publish: a rehearsal that publishes', hold, '', /^jobs\.publish\.if: missing$/],
-  ['publish: a site that failed the check', hold, '    if: always()\n', /^jobs\.publish\.if: "always\(\)"$/],
+  ['publish: a rehearsal that publishes', hold, job, /^jobs\.publish\.if: missing$/],
+  ['publish: a site that failed the check', hold, `${job}    if: always()\n`, /^jobs\.publish\.if: "always\(\)"$/],
   ['publish: without the check', job, '', /^jobs\.publish\.needs: missing$/],
-  ['publish: a file that is not checked', unpack, 'run: tar -xf "$RUNNER_TEMP/download/open-control-docs-$RELEASE.tar" -C "$RUNNER_TEMP"', /^jobs\.check\.steps\.4\.run/],
-  ['publish: a check whose failure is dropped', unpack, `${unpack} || true`, /^jobs\.check\.steps\.4\.run/],
-  ['publish: a check whose failure does not count', '      - name: Check it', '      - continue-on-error: true\n        name: Check it', /steps\.4\.continue-on-error/],
-  ['publish: another folder than the checked one', 'path: ${{ runner.temp }}/restored/open-control-docs', 'path: dist', /steps\.5\.with\.path: "dist"$/],
+  ['publish: a file that is not checked', unpack, 'run: tar -xf "$RUNNER_TEMP/download/open-control-docs-$RELEASE.tar" -C "$RUNNER_TEMP"', /^jobs\.check\.steps\.5\.run/],
+  ['publish: a check whose failure is dropped', unpack, `${unpack} || true`, /^jobs\.check\.steps\.5\.run/],
+  ['publish: a check whose failure does not count', '      - name: Check it', '      - continue-on-error: true\n        name: Check it', /steps\.5\.continue-on-error/],
+  ['publish: another folder than the checked one', 'path: ${{ runner.temp }}/restored/open-control-docs', 'path: dist', /steps\.7\.with\.path: "dist"$/],
   ['publish: another file for Pages', `uses: ${pages}`, `uses: ${pages}\n        with:\n          artifact_name: other`, /^jobs\.publish\.steps\.0\.with/],
+  ['publish: a rule for Pages that nobody asks for', '        run: node release.mjs protection\n', '        run: node release.mjs protection || true\n', /^jobs\.check\.steps\.3\.run/],
+  ['publish: a rule that only a rehearsal asks for', "        if: ${{ !inputs.rehearsal }}\n        env", "        if: ${{ inputs.rehearsal }}\n        env", /^jobs\.check\.steps\.3\.if/],
+  ['publish: a tag that is not compared', '      - name: Compare its', '      - if: false\n        name: Compare its', /^jobs\.check\.steps\.6\.if: false$/],
   // Nothing is built, and no package is installed.
-  ['publish: a build', '      - name: Check it', '      - run: npm ci && npm run build\n      - name: Check it', /^jobs\.check\.steps\.4\.run/],
+  ['publish: a build', '      - name: Check it', '      - run: npm ci && npm run build\n      - name: Check it', /^jobs\.check\.steps\.5\.run/],
   ['publish: a build beside the rights', `uses: ${pages}`, `uses: ${pages}\n      - run: npm ci`, /^jobs\.publish\.steps\.1/],
   // The rights, the token and the machines.
   ['publish: rights for Pages in every job', 'permissions:\n  contents: read\n', 'permissions:\n  contents: read\n  pages: write\n', /^permissions\.pages/],
-  ['publish: rights for Pages in the check', '  check:\n', '  check:\n    permissions:\n      pages: write\n', /^jobs\.check\.permissions/],
+  ['publish: rights for Pages in the check', '      actions: read\n', '      actions: read\n      pages: write\n', /^jobs\.check\.permissions\.pages/],
   ['publish: a right to write into the repository', '      pages: write\n', '      pages: write\n      contents: write\n', /^jobs\.publish\.permissions\.contents/],
   ['publish: every right', '    permissions:\n      pages: write\n      id-token: write\n', '    permissions: write-all\n', /^jobs\.publish\.permissions: "write-all"$/],
   ['publish: a secret', '${{ github.token }}', '${{ secrets.TOKEN }}', /steps\.3\.env\.GITHUB_TOKEN/],
   ['publish: the token in the checkout', 'persist-credentials: false', 'persist-credentials: true', /steps\.1\.with\.persist-credentials/],
-  ['publish: an input in the shell', 'fetch "$RELEASE"', 'fetch ${{ inputs.release }}', /steps\.3\.run/],
+  ['publish: an input in the shell', 'fetch "$RELEASE"', 'fetch ${{ inputs.release }}', /steps\.4\.run/],
   ['publish: without the environment', '    environment:\n      name: github-pages\n      url: ${{ steps.deployment.outputs.page_url }}\n', '', /^jobs\.publish\.environment: missing$/],
   ['publish: a cache', 'package-manager-cache: false', 'cache: npm', /steps\.2\.with\.(?:cache|package-manager-cache)/],
   ['publish: cache access to write', 'cache-mode: none', 'cache-mode: write', /^jobs\.check\.cache-mode/],

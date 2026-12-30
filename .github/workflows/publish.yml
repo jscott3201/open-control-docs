@@ -34,6 +34,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     cache-mode: none
+    # GitHub names the right to read actions for the question who can deploy.
+    permissions:
+      contents: read
+      actions: read
     steps:
       # A run takes this file and the checksums from the branch that it is started on. Only main is reviewed.
       - name: Refuse another branch than main
@@ -52,6 +56,12 @@ jobs:
         with:
           node-version: '26.14.0'
           package-manager-cache: false
+      # Without this rule, the publish.yml of another branch could deploy what nobody checked.
+      - name: Refuse to publish while another branch than main could
+        if: ${{ !inputs.rehearsal }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node release.mjs protection
       # The token can only read. Without it, GitHub answers 60 questions an hour for an address, which many runners share.
       - name: Download the file of the published release
         env:
@@ -62,6 +72,11 @@ jobs:
         env:
           RELEASE: ${{ inputs.release }}
         run: node release.mjs restore "$RELEASE" "$RUNNER_TEMP/download/open-control-docs-$RELEASE.tar" "$RUNNER_TEMP/restored"
+      - name: Compare its commit with the tag
+        env:
+          RELEASE: ${{ inputs.release }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node release.mjs compare "$RELEASE" "$RUNNER_TEMP/restored"
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: ${{ runner.temp }}/restored/open-control-docs

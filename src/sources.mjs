@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, lstatSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
-import { ensure, stop } from './mistakes.mjs';
+import { ensure, firstOf, stop } from './mistakes.mjs';
 import { git } from './processes.mjs';
 
 /** An entry of pins.json. `commit` is the tag's own. `texts` is a later one, if texts of the release were
@@ -122,6 +122,14 @@ export function requireCleanCheckout(root, commit) {
   if (changes) throw Error(`A production build needs a clean checkout, and ${where} has changes:\n${changes}`);
   const head = git(root, 'rev-parse', 'HEAD');
   assert.equal(head, commit, `${where} is at ${head}, not at ${commit}`);
+}
+
+/** Does Git look at every file of a checkout? It can be told to leave some out, with `--assume-unchanged` or
+ * `--skip-worktree`. Then it calls a checkout clean although such a file is changed. @param {string} root */
+export function requireEveryFile(root) {
+  // H stands before a file that Git compares, S before one that it skips, and a small letter before one that it takes for unchanged.
+  const left = git(root, 'ls-files', '-v', '-z').split('\0').filter(line => line && !line.startsWith('H ')).map(line => line.slice(2));
+  ensure(!left.length, `Git does not look for changes of these files in ${relative('.', root) || 'this repository'}: ${firstOf(left)}. Start from a new clone`);
 }
 
 /** The branch of a project that has the corrections of a release. It is protected, so its commits stay. @param {string} tag */
