@@ -231,7 +231,7 @@ An address that was public goes on working. When a heading gets another name, or
 
 * **A heading that has not moved needs no entry**, and one for it is refused.
 * **A page that is gone** needs an entry without a heading. Each of its headings leads to the same name on the new page. One that is not there, or has to lead somewhere else, needs an entry of its own. If the entry of the page names a heading, an unknown one leads there too.
-* **The page that prints all chapters** has the headings of all of them, so a heading that leaves a chapter often needs a second entry, from `/print.html#…`. Where two chapters have a heading of the same name, the second one ends in `-1` there.
+* **The page that prints all chapters** has the headings of all of them, so a heading that leaves a chapter often needs a second entry, from `/print.html#…`. Where two chapters have a heading of the same name, the second one ends in `-1` there. If the first one goes, the second takes over the plain name, and the one with `-1` needs the entry.
 * **An entry counts for every address that the section had**: one of the old book, and one that only a documentation release had. The test knows all pages and headings of the old book, in `tests/old-book.json`, and stops at one that is lost without an entry. It has no such list of what a documentation release had beside them, so there the author has to think of the entry.
 * **Entries stay.** An entry leads to the place itself and never to an address that is forwarded again. So when a place moves twice, the older entry changes with it.
 

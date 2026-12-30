@@ -6,6 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { load } from 'cheerio';
 import { calledCommit, checkout, fetchSite, plainEnvironment, requireCheckout } from '../section.mjs';
 import { git, gitOutside } from '../src/processes.mjs';
@@ -285,7 +286,11 @@ function checkMistakes() {
   write(join(project, 'docs/design/new.md'), '# New\n');
   edit(list, text => text.replace(/"unpublished": \[/, '$& "design/new.md",'));
   leave();
-  moved(entry('/docs/architecture.html#the-crate-map', '/explore/design/#crates'), entry('/print.html#the-crate-map', '/explore/design/#crates'), entry('/start/before/', '/start/install/'));
+  // The section had one below it, and another chapter has one of that name, which has a number on the page that prints all.
+  const below = 'durability-is-the-hosts';
+  const entries = [entry('/docs/architecture.html#the-crate-map', '/explore/design/#crates'), entry('/print.html#the-crate-map', '/explore/design/#crates'), entry('/start/before/', '/start/install/'),
+    { kind: 'gone', from: `/docs/architecture.html#${below}`, reason: 'A test' }, { ...entry(`/print.html#${below}-1`, `/print.html#${below}`), kind: 'renamed' }];
+  moved(...entries);
   const out = join(built, 'accepted');
   const { status, output } = build('no mistake', out);
   assert.equal(status, 0, output.slice(-3000));
@@ -304,6 +309,19 @@ function checkMistakes() {
   }
   assert.equal(load(readFileSync(join(out, 'engine/start/before/index.html')))('link[rel=canonical]').attr('href'), 'https://jscott3201.github.io/open-control-docs/engine/start/install/');
   assert(!readFileSync(join(out, 'sitemap-0.xml'), 'utf8').includes('/start/before/'));
+  // The links and the old book, as tests/alone.mjs reads them for a pull request, and with one heading that no entry names.
+  const cwd = join(scratch, 'read');
+  mkdirSync(cwd);
+  symlinkSync(resolve('sources'), join(cwd, 'sources'));
+  symlinkSync(resolve(out), join(cwd, 'dist'));
+  const program = `const { checkReferences, readPages } = await import(${JSON.stringify(pathToFileURL(resolve('tests/references.mjs')).href)}); readPages(); checkReferences();`;
+  const read = () => spawnSync(process.execPath, ['--input-type=module', '--eval', program],
+    { cwd, env: { ...plainEnvironment(process.env), DOCS_SECTION_ENGINE: revision }, encoding: 'utf8' });
+  const { status: right, stderr } = read();
+  assert.equal(right, 0, stderr);
+  const chapter = join(out, 'engine/docs/architecture.html');
+  writeFileSync(chapter, readFileSync(chapter, 'utf8').replace(`<span id="${below}"></span>`, ''));
+  assert.match(read().stderr, new RegExp(`The old heading docs/architecture\\.html#${below} is not on engine/docs/architecture\\.html\\. If it was renamed, moved or removed, docs/moved\\.json`));
   const release = spawnSync(process.execPath, ['--input-type=module', '--eval', "await import('./src/identity.mjs')"],
     { env: { ...plainEnvironment(process.env), DOCS_SECTION_ENGINE: revision, DOCS_RELEASE: 'v1' }, encoding: 'utf8' });
   assert.match(release.stderr, /A documentation release cannot be built from a pull request/);
