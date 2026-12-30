@@ -6,6 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { load } from 'cheerio';
 import { calledCommit, checkout, fetchSite, plainEnvironment, requireCheckout } from '../section.mjs';
 import { git, gitOutside } from '../src/processes.mjs';
 import { rootAlone } from '../src/sources.mjs';
@@ -232,6 +233,18 @@ function checkMistakes() {
   const edit = (file, change) => writeFileSync(join(project, file), change(readFileSync(join(project, file), 'utf8')));
   /** @param {string} file @param {string} text */
   const append = (file, text) => edit(file, content => `${content}\n${text}\n`);
+  /** @param {string} from @param {string} to */
+  const entry = (from, to) => ({ kind: 'moved', from, to, reason: 'A test' });
+  /** @param {...object} entries */
+  const moved = (...entries) => writeFileSync(join(project, 'docs/moved.json'), JSON.stringify(entries));
+  /** A section of a chapter moves to a page of the guide. */
+  const leave = () => {
+    edit('docs/architecture.md', text => {
+      const [section] = /^## The crate map\n[^]*?(?=^## )/m.exec(text) ?? assert.fail('The chapter has no such section');
+      return text.replace(section, '');
+    });
+    append('docs/guide/design.md', '## Crates\n\nWhere they are.');
+  };
   /** Build the section from what stands in the project now. @param {string} name @param {string} out */
   const build = (name, out) => {
     const revision = commit(project, name);
@@ -255,6 +268,10 @@ function checkMistakes() {
     ['a file that is twice in the list', () => edit(list, text => text.replace(/"chapters": \[/, '$& "guide/rust.md",')), /docs\/site\.json: .*"guide\/rust\.md" is listed twice/],
     ['a path of a file that is not there', () => append('docs/guide/install.md', '[x]({{file: missing.toml}})'), /docs\/guide\/install\.md:\d+: .*missing\.toml/],
     ['an included file that is not there', () => append('docs/guide/install.md', '{{include: missing.rs}}'), /docs\/guide\/install\.md:\d+: .*missing\.rs/],
+    ['an entry that leads to no page', () => moved(entry('/docs/architecture.html#the-crate-map', '/docs/missing.html#the-crate-map')), /engine: docs\/moved\.json: entry 1, \/docs\/architecture\.html#the-crate-map: leads to a page that the section does not have: \/docs\/missing\.html$/],
+    ['an entry that leads to no heading', () => { leave(); moved(entry('/docs/architecture.html#the-crate-map', '/explore/design/#missing')); }, /engine: docs\/moved\.json: entry 1, \/docs\/architecture\.html#the-crate-map: leads to a heading that is not there: \/explore\/design\/#missing$/],
+    ['an entry for a heading that has not moved', () => moved(entry('/docs/architecture.html#the-crate-map', '/explore/design/')), /engine: docs\/moved\.json: entry 1, \/docs\/architecture\.html#the-crate-map: the page still has this name, so it needs no entry$/],
+    ['an entry for a page below a file', () => moved(entry('/docs/diagrams/pipeline.svg/', '/docs/architecture.html')), /engine: docs\/moved\.json: entry 1, \/docs\/diagrams\/pipeline\.svg\/: the site has a file at \/docs\/diagrams\/pipeline\.svg$/],
     ['no list', () => rmSync(join(project, list)), /docs\/site\.json/],
   ];
   for (const [name, plant, message] of mistakes) {
@@ -268,6 +285,12 @@ function checkMistakes() {
   append('docs/guide/install.md', '[x](sequence.md) {{version}} [y]({{file: Cargo.toml}})');
   write(join(project, 'docs/design/new.md'), '# New\n');
   edit(list, text => text.replace(/"unpublished": \[/, '$& "design/new.md",'));
+  leave();
+  // The section had one below it, and another chapter has one of that name, which has a number on the page that prints all.
+  const below = 'durability-is-the-hosts';
+  const entries = [entry('/docs/architecture.html#the-crate-map', '/explore/design/#crates'), entry('/print.html#the-crate-map', '/explore/design/#crates'), entry('/start/before/', '/start/install/'),
+    { kind: 'gone', from: `/docs/architecture.html#${below}`, reason: 'A test' }, { ...entry(`/print.html#${below}-1`, `/print.html#${below}`), kind: 'renamed' }];
+  moved(...entries);
   const out = join(built, 'accepted');
   const { status, output } = build('no mistake', out);
   assert.equal(status, 0, output.slice(-3000));
@@ -279,6 +302,25 @@ function checkMistakes() {
   assert(!Object.hasOwn(said.pins, 'engine') && Object.hasOwn(said.pins, 'library'));
   const page = readFileSync(join(out, 'engine/start/install/index.html'), 'utf8');
   assert(page.includes(`/blob/${revision}/Cargo.toml`) && page.includes(`· ${revision}`));
+  // What moved leads on, from the chapter, from the page that prints all of them, and from a page that is gone.
+  for (const path of ['docs/architecture.html', 'print.html']) {
+    const $ = load(readFileSync(join(out, 'engine', path)));
+    assert.deepEqual($('main p.moved').map((_, e) => [e.attribs.id, $(e).find('a').attr('href'), $(e).find('a').text()]).get(), ['the-crate-map', '/open-control-docs/engine/explore/design/#crates', 'Crates'], path);
+  }
+  assert.equal(load(readFileSync(join(out, 'engine/start/before/index.html')))('link[rel=canonical]').attr('href'), 'https://jscott3201.github.io/open-control-docs/engine/start/install/');
+  assert(!readFileSync(join(out, 'sitemap-0.xml'), 'utf8').includes('/start/before/'));
+  // The links and the old book, as tests/alone.mjs reads them for a pull request, and with one heading that no entry names.
+  const cwd = join(scratch, 'read');
+  gitOutside(scratch, 'clone', '--quiet', resolve('.'), cwd);
+  for (const [name, target] of [['sources', 'sources'], ['node_modules', 'node_modules'], ['dist', out]]) symlinkSync(resolve(target), join(cwd, name));
+  const program = "const { checkReferences, readPages } = await import('./tests/references.mjs'); readPages(); checkReferences();";
+  const read = () => spawnSync(process.execPath, ['--input-type=module', '--eval', program],
+    { cwd, env: { ...plainEnvironment(process.env), DOCS_SECTION_ENGINE: revision }, encoding: 'utf8' });
+  const { status: right, stderr } = read();
+  assert.equal(right, 0, stderr);
+  const chapter = join(out, 'engine/docs/architecture.html');
+  writeFileSync(chapter, readFileSync(chapter, 'utf8').replace(`<span id="${below}"></span>`, ''));
+  assert.match(read().stderr, new RegExp(`The old heading docs/architecture\\.html#${below} is not on engine/docs/architecture\\.html\\. If it was renamed, moved or removed, docs/moved\\.json`));
   const release = spawnSync(process.execPath, ['--input-type=module', '--eval', "await import('./src/identity.mjs')"],
     { env: { ...plainEnvironment(process.env), DOCS_SECTION_ENGINE: revision, DOCS_RELEASE: 'v1' }, encoding: 'utf8' });
   assert.match(release.stderr, /A documentation release cannot be built from a pull request/);

@@ -11,25 +11,39 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { preview } from 'astro';
 import { chromium } from 'playwright';
-import { repository, site } from '../src/guide.mjs';
+import { base, moved, repository, section, site } from '../src/guide.mjs';
 import { ensure } from '../src/mistakes.mjs';
 import { git, gitOutside, toolEnvironment } from '../src/processes.mjs';
 import { commitOf, requireCleanCheckout, requireOwnFolder } from '../src/sources.mjs';
 import { address } from './links.mjs';
-import { book, checkOldBook, counted, keptFiles, placeOf, readPlaces } from './old-book.mjs';
+import { book, checkOldBook, counted, keptFiles, placeNow, placeOf, readPlaces } from './old-book.mjs';
 
 /** The commit of the engine that has scripts/docs/forward_book.py. It has to be one on the engine's `development`:
  * nothing keeps the commit of a branch once that is merged. It is no release: the pages belong to the last old book and
  * to no later version, so this moves only when the command changes. */
 const command = '454be052b364f12ba6b25a7fbc33c05adbbaf04b';
-const checkout = 'sources/forwarding';
-const oldSite = '/open-control-engine/';
+export const checkout = 'sources/forwarding';
+export const oldSite = '/open-control-engine/';
 
 /** The new address of an old page. The site has one for its start, without index.html. @param {string} path @param {string} to */
 const newAddress = (path, to) => to + address(path === 'index.html' ? '' : path).slice(site.length);
 
+/** Where a reader of an old address ends: at its page and heading, or where an entry of docs/moved.json leads from there.
+ * An entry on the same page changes no address. @param {string} path @param {string|undefined} id @param {string} to
+ * @param {readonly import('./old-book.mjs').Entry[]} entries */
+export function endOf(path, id, to, entries) {
+  const page = placeOf(path).slice(section.length);
+  const now = placeNow(page, id, entries);
+  if (!placeOf(path).startsWith(section) || now.page === page) return newAddress(path, to) + (id ? `#${id}` : '');
+  return `${to}${section}${now.page.replace(/(^|\/)index\.html$/, now.page.startsWith('docs/') ? '$&' : '$1')}${now.id ? `#${now.id}` : ''}`;
+}
+
+/** Let the engine's command write the pages for an address of the site. @param {string} to @param {string} folder */
+export const writeForwarding = (to, folder) =>
+  execFileSync('python3', [join(checkout, 'scripts/docs/forward_book.py'), '--site', to, '--output', folder], { stdio: 'inherit', env: toolEnvironment() });
+
 /** The engine at the commit with the command, and the release whose files the pages stand beside. */
-function fetchCommand() {
+export function fetchCommand() {
   requireOwnFolder(checkout);
   if (!existsSync(join(checkout, '.git'))) {
     mkdirSync(checkout, { recursive: true });
@@ -79,8 +93,9 @@ function requireReviewed(content, path, right) {
 
 /** Look through the pages without a browser: each old address has the reviewed page for its new one, that page is on the
  * site, each file is the one that the book had, and nothing else is there. @param {string} folder
- * @param {string} to The address of this site. @param {ReadonlyMap<string, import('./old-book.mjs').Names>} places */
-export function checkForwarding(folder, to, places) {
+ * @param {string} to The address of this site. @param {ReadonlyMap<string, import('./old-book.mjs').Names>} places
+ * @param {readonly import('./old-book.mjs').Entry[]} [changes] */
+export function checkForwarding(folder, to, places, changes = moved) {
   ensure(URL.canParse(to) && to === new URL(to).origin + site, `The address of the site has to be a host and then ${site}: ${to}`);
   const entries = readdirSync(folder, { recursive: true, withFileTypes: true }).filter(entry => !entry.isDirectory());
   for (const entry of entries) ensure(entry.isFile(), `${entry.name} is a link or no file at all`);
@@ -96,8 +111,9 @@ export function checkForwarding(folder, to, places) {
     requireReviewed(readFileSync(join(folder, path)), path, right);
     const place = places.get(placeOf(path));
     ensure(place, `The old address ${path} leads to no page: the site has no ${placeOf(path)}`);
-    // Both pages have to name the same address as the right one.
-    ensure(place.canonical && new URL(place.canonical).pathname === new URL(right).pathname, `The old address ${path} names ${right} as the right one, and that page itself names ${place.canonical}`);
+    // Both pages have to name the same address as the right one. If the page is gone from there, the new one is the right one.
+    const now = changes.find(({ from }) => !from.id && section + from.page === placeOf(path))?.to;
+    ensure(place.canonical && new URL(place.canonical).pathname === (now ? base + now.address.slice(1) : new URL(right).pathname), `The old address ${path} names ${right} as the right one, and that page itself names ${place.canonical}`);
   }
   for (const [path, digest] of files) {
     ensure(createHash('sha256').update(readFileSync(join(folder, path))).digest('hex') === digest, `${path} is not the file that the old book had`);
@@ -189,7 +205,7 @@ async function refuseWrongPages(folder, to, places) {
 
 /** Serve the pages at their old addresses, as GitHub Pages does: the 404.html there answers for every other address.
  * @param {string} folder */
-async function serveOld(folder) {
+export async function serveOld(folder) {
   /** What a script that came with an address has asked for. @type {string[]} */
   const ran = [];
   const server = createServer((request, response) => {
@@ -214,7 +230,7 @@ async function serveOld(folder) {
 
 /** Go to an address as a reader does, from a link on another page.
  * @param {import('playwright').Page} page @param {string} from @param {string} href */
-async function click(page, from, href) {
+export async function click(page, from, href) {
   await page.goto(`${from}/elsewhere`);
   // Without scripts in the page, the test itself can still set the link.
   await page.locator('a').evaluate((link, url) => link.setAttribute('href', url), href);
@@ -266,7 +282,7 @@ async function follow(browser, server, to, scripts) {
   const page = await context.newPage();
   const old = from + oldSite;
   /** Where a reader has to end. @param {string} path @param {string} [id] */
-  const end = (path, id) => newAddress(path, to) + (scripts && id ? `#${id}` : '');
+  const end = (path, id) => endOf(path, scripts ? id : undefined, to, moved);
   /** @param {string} url */
   const arrived = async url => {
     await page.waitForURL(url, { waitUntil: 'domcontentloaded' });
@@ -304,31 +320,33 @@ async function follow(browser, server, to, scripts) {
   console.log(`${scripts ? 'With' : 'Without'} scripts: ${Object.keys(book.pages).length} old addresses lead to the ${scripts ? `right page, ${headings} of them to a heading` : 'top of the right page'}; second visit, refresh, back and forward passed`);
 }
 
-const places = readPlaces();
-const [given, target] = process.argv.slice(2);
-if (given) {
-  ensure(target, 'Run: node tests/forwarding.mjs <folder> <address of the site>');
-  console.log(`${counted(checkForwarding(given, target, places))}; on the site ${counted(checkOldBook(places))}`);
-} else {
-  fetchCommand();
-  const server = await preview({ server: { host: '127.0.0.1', port: 46372 } });
-  const to = `http://127.0.0.1:${server.port}${site}`;
-  mkdirSync(join(checkout, 'target'), { recursive: true });
-  const folder = mkdtempSync(join(checkout, 'target/pages-'));
-  const old = await serveOld(folder);
-  try {
-    execFileSync('python3', [join(checkout, 'scripts/docs/forward_book.py'), '--site', to, '--output', folder], { stdio: 'inherit', env: toolEnvironment() });
-    console.log(`Forwarding pages: ${counted(checkForwarding(folder, to, places))}`);
-    await refuseWrongPages(folder, to, places);
-    const browser = await chromium.launch();
+if (import.meta.main) {
+  const places = readPlaces();
+  const [given, target] = process.argv.slice(2);
+  if (given) {
+    ensure(target, 'Run: node tests/forwarding.mjs <folder> <address of the site>');
+    console.log(`${counted(checkForwarding(given, target, places))}; on the site ${counted(checkOldBook(places))}`);
+  } else {
+    fetchCommand();
+    const server = await preview({ server: { host: '127.0.0.1', port: 46372 } });
+    const to = `http://127.0.0.1:${server.port}${site}`;
+    mkdirSync(join(checkout, 'target'), { recursive: true });
+    const folder = mkdtempSync(join(checkout, 'target/pages-'));
+    const old = await serveOld(folder);
     try {
-      await Promise.all([refuseInjection(browser, folder, to), ...[true, false].map(scripts => follow(browser, old, to, scripts))]);
+      writeForwarding(to, folder);
+      console.log(`Forwarding pages: ${counted(checkForwarding(folder, to, places))}`);
+      await refuseWrongPages(folder, to, places);
+      const browser = await chromium.launch();
+      try {
+        await Promise.all([refuseInjection(browser, folder, to), ...[true, false].map(scripts => follow(browser, old, to, scripts))]);
+      } finally {
+        await browser.close();
+      }
     } finally {
-      await browser.close();
+      old.stop();
+      await server.stop();
+      rmSync(folder, { recursive: true });
     }
-  } finally {
-    old.stop();
-    await server.stop();
-    rmSync(folder, { recursive: true });
   }
 }

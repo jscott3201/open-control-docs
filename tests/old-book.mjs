@@ -3,9 +3,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { load } from 'cheerio';
-import { site } from '../src/guide.mjs';
+import { moved, section, site } from '../src/guide.mjs';
 import { ensure } from '../src/mistakes.mjs';
-import { moved } from '../src/moved.mjs';
 import { address } from './links.mjs';
 import recorded from './old-book.json' with { type: 'json' };
 
@@ -13,6 +12,8 @@ import recorded from './old-book.json' with { type: 'json' };
  *   sha256: Record<string, string>, outside: Record<string, string[]> }} Book */
 /** The names on a page of the site, and those of them that a heading has. `canonical` is the address that the page
  * gives as its own. @typedef {{ ids: Set<string>, headings: Set<string>, canonical?: string }} Names */
+
+/** @typedef {import('../src/moved.mjs').Entry} Entry */
 
 /** @type {Book} */
 export const book = recorded;
@@ -31,11 +32,21 @@ export const namesOn = $ => ({
   canonical: $('link[rel=canonical]').attr('href'),
 });
 
-/** The pages of the built site that the old addresses lead to. A page that is not there is no entry.
- * @returns {Map<string, Names>} */
-export const readPlaces = () => new Map([...new Set(Object.keys(book.pages).map(placeOf))].flatMap(place => {
+/** Where an address of a page that is in the section, or was, leads now, and whether an entry names its heading. If none
+ * does, a page that is gone hands the heading on, unless its own entry names one. @param {string} page The page's file in the section. @param {string|undefined} id
+ * @param {readonly Entry[]} entries @returns {{ page: string, id?: string, named: boolean }} */
+export function placeNow(page, id, entries) {
+  const whole = entries.find(({ from }) => from.page === page && !from.id)?.to;
+  const entry = id && entries.find(({ from }) => from.page === page && from.id === id);
+  const to = entry && entry.to || whole;
+  return { page: to?.page ?? page, id: to?.id ?? (entry ? undefined : id), named: !!entry };
+}
+
+/** The pages of the built site that the old addresses lead to, also over an entry. A page that is not there is left out.
+ * @param {string} [folder] @param {readonly Entry[]} [entries] @returns {Map<string, Names>} */
+export const readPlaces = (folder = 'dist', entries = moved) => new Map([...new Set([...Object.keys(book.pages).map(placeOf), ...entries.flatMap(({ from, to }) => [from, to ?? from].map(({ page }) => section + page))])].flatMap(place => {
   try {
-    return [/** @type {const} */ ([place, namesOn(load(readFileSync(`dist/${place}`)))])];
+    return [/** @type {const} */ ([place, namesOn(load(readFileSync(`${folder}/${place}`)))])];
   } catch (error) {
     if (/** @type {NodeJS.ErrnoException} */ (error).code === 'ENOENT') return [];
     throw error;
@@ -43,8 +54,8 @@ export const readPlaces = () => new Map([...new Set(Object.keys(book.pages).map(
 }));
 
 /** Look up the whole list. It returns the count of each kind.
- * @param {ReadonlyMap<string, Names>} places The pages of the site. @param {Book} [list] @param {typeof moved} [renamed] */
-export function checkOldBook(places, list = book, renamed = moved) {
+ * @param {ReadonlyMap<string, Names>} places The pages of the site. @param {Book} [list] @param {readonly Entry[]} [entries] */
+export function checkOldBook(places, list = book, entries = moved) {
   const count = { pages: 0, headings: 0, 'other names': 0, 'links from elsewhere': 0 };
   for (const [path, page] of Object.entries(list.pages)) {
     const place = placeOf(path);
@@ -52,14 +63,19 @@ export function checkOldBook(places, list = book, renamed = moved) {
     const shown = path || 'the start of the book';
     ensure(names, `The old address of ${shown} leads to no page: the site has no ${place}`);
     count.pages++;
+    const file = place.startsWith(section) ? place.slice(section.length) : '';
+    const gone = entries.find(({ from }) => from.page === file && !from.id);
     for (const id of page.headings) {
-      const now = names.headings.has(id) ? id : renamed[path]?.[id];
-      ensure(now && names.headings.has(now) && names.ids.has(id),
-        `The old heading ${shown}#${id} is not on ${place}. If another one replaced it, name that in src/moved.mjs`);
+      const now = placeNow(file, id, entries);
+      const there = places.get(section + now.page);
+      // An entry gives the page the old name. Without one, only a page that is gone leads to this heading, on the new page.
+      const led = now.named ? names.ids.has(id) : now.page !== file && now.id === id;
+      ensure(names.headings.has(id) || led && there && (!now.id || there.headings.has(now.id)),
+        `The old heading ${shown}#${id} is not on ${place}. If it was renamed, moved or removed, docs/moved.json of the project has to say so`);
       count.headings++;
     }
     for (const id of [...page.names, ...page.other.flatMap(name => name === 'chrome' ? list.chrome : [name])]) {
-      ensure(names.ids.has(id), `The old name ${shown}#${id} is not on ${place}`);
+      ensure(gone || names.ids.has(id), `The old name ${shown}#${id} is not on ${place}`);
       count['other names']++;
     }
   }
@@ -93,14 +109,19 @@ export function refuseLostAddresses(places) {
   assert.throws(() => checkOldBook(new Map([...places].filter(([file]) => file !== place))),
     { message: `The old address of ${path} leads to no page: the site has no ${place}` });
   // A removed heading, also if something else on the page has its name.
-  const gone = { message: `The old heading ${path}#${heading} is not on ${place}. If another one replaced it, name that in src/moved.mjs` };
+  const gone = { message: `The old heading ${path}#${heading} is not on ${place}. If it was renamed, moved or removed, docs/moved.json of the project has to say so` };
   assert.throws(() => checkOldBook(having(without(heading))), gone);
   assert.throws(() => checkOldBook(having({ ...without(heading), ids: names.ids })), gone);
   // A heading that another one replaced: only with an entry, only if that heading is there, and only if the page has the old name.
   const replaced = { ids: names.ids, headings: new Set([...without(heading).headings, 'crates']) };
-  checkOldBook(having(replaced), book, { [path]: { [heading]: 'crates' } });
-  assert.throws(() => checkOldBook(having(replaced), book, { [path]: { [heading]: 'missing' } }), gone);
-  assert.throws(() => checkOldBook(having({ ...replaced, ids: without(heading).ids }), book, { [path]: { [heading]: 'crates' } }), gone);
+  /** @param {string} [id] @returns {Entry[]} */
+  const entry = id => [{ at: '', gone: !id, own: false, from: { address: `/${path}`, page: path, id: heading }, ...id && { to: { address: `/${path}`, page: path, id } } }];
+  checkOldBook(having(replaced), book, entry('crates'));
+  assert.throws(() => checkOldBook(having(replaced), book, entry('missing')), gone);
+  assert.throws(() => checkOldBook(having({ ...replaced, ids: without(heading).ids }), book, entry('crates')), gone);
+  // One that is gone leads to the top of its page, and the page has the name for that.
+  checkOldBook(having({ ...without(heading), ids: names.ids }), book, entry());
+  assert.throws(() => checkOldBook(having(without(heading)), book, entry()), gone);
   // Another name, such as that of the old menu.
   assert.throws(() => checkOldBook(having(without('mdbook-sidebar'))), { message: `The old name ${path}#mdbook-sidebar is not on ${place}` });
   // A link from elsewhere that nobody recorded a page or a heading for.

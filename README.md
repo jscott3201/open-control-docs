@@ -109,7 +109,7 @@ git ls-remote https://github.com/jscott3201/open-control-engine 'refs/tags/v0.14
 | `src/mistakes.mjs` | The one place that writes a message with text of a project |
 | `src/Content.astro` | The layouts that `docs/site.json` can name |
 | `src/reference.mjs` | The engine's chapters, read from its Markdown |
-| `src/moved.mjs` | Headings of the old book that have another name now |
+| `src/moved.mjs` | A project's `docs/moved.json`: headings and pages that were renamed, moved or taken out, and how their old addresses lead on |
 | `src/declarations.mjs` | The line of an item in a source file, for a link of a chapter such as `../src/frame.rs#prepare` |
 | `assemble.mjs` | Gives each chapter its address, and copies the files that go with it |
 | `rustdoc.mjs` | The Rust reference and `build.json` |
@@ -126,7 +126,7 @@ Below `/open-control-docs/engine/`, a page keeps the path that it had in the eng
 
 * `tests/old-book.json` is the live book of 0.14.0: 54 addresses of pages with their headings and other names, the files with their checksums, and the links into the book from the projects' texts and release notes.
 * `tests/old-book.mjs` finds each of them on the built site. A page, a heading or a name that is gone stops the test.
-* `src/moved.mjs` is for a heading that a later text replaced. It names the old and the new one, and the site gives the new heading the old name as well.
+* A heading or a page that a later text renames, moves or takes out needs an entry in the project's `docs/moved.json`. [How the site is built](docs/how-the-site-is-built.md#what-moved) has its form. `tests/moved.mjs` follows one of each kind, also from the pages at the old addresses.
 * `tests/forwarding.mjs` tests the pages that will stand at the old addresses and forward to this site. The engine's command `scripts/docs/forward_book.py` writes them, at the commit that the test names. That commit has to be on the engine's `development`; whoever reviews a change of it looks that up. The test has the reviewed page, compares each one with it byte for byte, and follows it in a browser, with and without scripts. A change of the page in the engine needs the same change here. To look through a folder of such pages for the address that the site will have, build the site and run `node tests/forwarding.mjs <folder> <address>`.
 
 The list changes only if another version of the old book is published. Then record it again, with a checkout of that release, and one of each project whose texts can link into the book:

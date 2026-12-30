@@ -15,6 +15,8 @@ import { findFile, limits, plainPath, readText } from './names.mjs';
 
 const folder = 'docs/';
 export const listFile = `${folder}site.json`;
+/** What moved, for src/moved.mjs. A project can go without it, and its list does not name it. */
+export const movedFile = `${folder}moved.json`;
 const layouts = ['start'];
 // The site hands these files out as they are, so none may be of a kind that a browser runs.
 const kinds = ['.csv', '.json', '.mo', '.py', '.sh', '.svg', '.txt'];
@@ -44,7 +46,7 @@ export function parseList(text) {
 
 /** @param {Project} project @returns {List} */
 export function readList(project) {
-  const missing = new Set([...project.files].filter(file => file.startsWith(folder) && file !== listFile));
+  const missing = new Set([...project.files].filter(file => file.startsWith(folder) && file !== listFile && file !== movedFile));
   // Git reads such a file when it writes the others, and could write other texts than the commit has. On
   // some machines it finds the file by any capitals.
   for (const file of missing) ensure(!/\/\.gitattributes$/i.test(file), `${project.name}: ${file}: ${folder} cannot have a file of this name`);
@@ -82,6 +84,7 @@ export function readList(project) {
     require(plainPath.test(file), at, `"${value}" has a character other than letters, digits and . _ + @ / -`);
     require(!endings || endings.includes(extname(file)), at, `"${value}" has to end in ${endings?.join(' or ')}`);
     require(!taken.has(file), at, `"${value}" is listed twice`);
+    require(file !== listFile && file !== movedFile, at, `"${value}" does not belong on this list. The site reads it by itself`);
     require(missing.delete(file), at, `${file} is missing in the project`);
     require(lstatSync(join(project.root, file)).isFile(), at, `${file} has to be a file, not a link`);
     taken.add(file);

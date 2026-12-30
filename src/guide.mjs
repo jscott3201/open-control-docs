@@ -1,6 +1,7 @@
 import { edition, short } from './identity.mjs';
 import { citedBy } from './cited.mjs';
 import { addressesOf, listFile, readList, sidebarOf } from './list.mjs';
+import { readMoved } from './moved.mjs';
 import { engine, projectOf, sources } from './sources.mjs';
 export const { revision, version, release } = edition;
 /** The commit that the texts come from. Its code is that of the release. */
@@ -29,6 +30,8 @@ export const guide = {
   projects: new Map([project, ...others].map(entry => [entry.name, entry])),
   others: new Map(others.flatMap(other => other.files.has(listFile) ? [[`${other.name}/`, addressesOf(other)]] : [])),
 };
+/** The addresses of the engine's section that changed. */
+export const moved = readMoved(project, guide.list);
 export const sidebar = sidebarOf(guide.list, section, label);
 /** The page that lists the chapters, as Starlight names it. */
 export const chapterIndex = `${section}reference`;
