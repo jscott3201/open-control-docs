@@ -5,7 +5,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { load } from 'cheerio';
 import { assets, chapters, drafts } from '../src/chapters.mjs';
-import { base, guide, origin, section, site, source } from '../src/guide.mjs';
+import { base, guide, moved, origin, section, site, source } from '../src/guide.mjs';
 import { pagesOf, slugOf } from '../src/list.mjs';
 import { ensure } from '../src/mistakes.mjs';
 import { engine } from '../src/sources.mjs';
@@ -38,11 +38,17 @@ const redirects = new Map();
 export function readPages(each) {
   // Pages are named by their path in the site, such as engine/docs/architecture.html.
   assert(files.has(`${section}reference/index.html`), 'The site adds a link to this page');
+  const left = new Set(moved.flatMap(({ from }) => from.id ? [] : [section + from.page]));
   for (const file of files) {
     if (!file.endsWith('.html')) continue;
     const $ = load(readFileSync(`dist/${file}`));
     const path = file === '404.html' ? file : file.startsWith(section) ? file.slice(section.length) : '';
     targets.set(file, namesOn($));
+    // A page that is gone has only links, to the place that its entry names.
+    if (left.has(file)) {
+      $('a[href]').each((_, e) => { if (e.attribs.href) links.push([file, e.attribs.href]); });
+      continue;
+    }
     if ($('[data-pagefind-body]').length) indexed.add(file);
     if (path.startsWith('api/')) {
       assert(!indexed.has(file));

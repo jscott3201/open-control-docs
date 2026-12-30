@@ -2,10 +2,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { load } from 'cheerio';
 import { assets, chapters, drafts } from '../src/chapters.mjs';
 import { base, libraryPin, origin, pinned, section, source, upgradeFrom } from '../src/guide.mjs';
-import { keepOldNames } from '../src/moved.mjs';
 import { checkManifest, markdown } from '../src/reference.mjs';
 import { engine } from '../src/sources.mjs';
 import { currentAssets } from './assets.mjs';
@@ -78,14 +76,6 @@ assert.throws(() => destination('index.html', `${libraryBook}registry.html`), /L
 const corpus = [...chapters.map(c => c.file), ...drafts, ...assets];
 assert.throws(() => checkManifest([...corpus, 'docs/unreviewed.md']));
 assert.throws(() => checkManifest(corpus.slice(1)));
-// A heading that replaced one of the old book gets the old name too, unless the page still has that one.
-const renamed = { 'docs/a.html': { old: 'new' } };
-for (const [html, expected] of [['<h2 id="new">x</h2>', '<span id="old"></span><h2 id="new">x</h2>'], ['<h2 id="old">x</h2>', '<h2 id="old">x</h2>']]) {
-  const $ = load(html, null, false);
-  keepOldNames($, 'docs/a.html', renamed);
-  assert.equal($.html(), expected);
-}
-assert.throws(() => keepOldNames(load('<h2 id="x">x</h2><p id="new">x</p>'), 'docs/a.html', renamed), /has neither the heading #old nor #new/);
 const literal = '[link](../_spec/absent.md) <img src="x"> &amp; {{#include ../README.md}} `|`\r\n\t';
 const encoded = Array.from(literal, c => `&#${c.charCodeAt(0)};`).join('');
 const sample = markdown(`| Record |\n| --- |\n| <code>${encoded}</code> |\n\n\`[link](../none)\``);

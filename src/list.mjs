@@ -15,6 +15,8 @@ import { findFile, limits, plainPath, readText } from './names.mjs';
 
 const folder = 'docs/';
 export const listFile = `${folder}site.json`;
+/** What moved, for src/moved.mjs. A project can go without it, and its list does not name it. */
+export const movedFile = `${folder}moved.json`;
 const layouts = ['start'];
 // The site hands these files out as they are, so none may be of a kind that a browser runs.
 const kinds = ['.csv', '.json', '.mo', '.py', '.sh', '.svg', '.txt'];
@@ -44,7 +46,7 @@ export function parseList(text) {
 
 /** @param {Project} project @returns {List} */
 export function readList(project) {
-  const missing = new Set([...project.files].filter(file => file.startsWith(folder) && file !== listFile));
+  const missing = new Set([...project.files].filter(file => file.startsWith(folder) && file !== listFile && file !== movedFile));
   // Git reads such a file when it writes the others, and could write other texts than the commit has. On
   // some machines it finds the file by any capitals.
   for (const file of missing) ensure(!/\/\.gitattributes$/i.test(file), `${project.name}: ${file}: ${folder} cannot have a file of this name`);
