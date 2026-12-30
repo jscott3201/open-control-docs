@@ -259,7 +259,7 @@ async function followAll(browser, from, old, entries, scripts) {
     await page.goto(`${from}/elsewhere`);
   }
   if (scripts) {
-    // The way back does not lead forward again, and a link on the page itself is followed too.
+    // The way back does not lead forward again, also from a link on the page itself.
     await click(page, from, `${start}${architecture}#embeddability-posture`);
     await arrived(`${design}#posture`);
     await page.goBack();
@@ -267,6 +267,8 @@ async function followAll(browser, from, old, entries, scripts) {
     await page.goto(start + architecture);
     await page.evaluate(() => { location.hash = 'embeddability-posture'; });
     await arrived(`${design}#posture`);
+    await page.goBack();
+    await arrived(architecture);
     // Two ways to bring a script, and an address, in the fragment. The page compares it and does nothing else with it.
     for (const fragment of [`"><img src=x onerror="fetch('${old.from}/ran?image')">`, `javascript:fetch('${old.from}/ran?link')`, '//evil.example/', '%', '%E0%A4%A']) {
       for (const path of [architecture, benchmarks]) {
