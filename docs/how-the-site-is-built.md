@@ -342,7 +342,7 @@ A pull request in a project can only be held to what is true of any text, or to 
 | The release and the content id of the library that the engine's README names, compared with the guide | no | yes |
 | Colours, fonts, keyboard, search and its order, reading without scripts, the way from the guide into the Rust reference and back | no | yes |
 | The order in which the crates of the Rust reference are built | worked out from Cargo | compared with a reviewed list |
-| A release, its tag and its corrected texts | no, a pull request has none | yes |
+| A release, its tag, its corrected texts, and the file that the site is packed into | no, a pull request has none | yes |
 
 What only the pin is tested for belongs to the site and not to a text, or changes together with this repository. A mistake there cannot reach a reader: nothing is published before the pin moves, and the pull request that moves it runs all of it.
 

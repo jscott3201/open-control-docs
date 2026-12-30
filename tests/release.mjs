@@ -83,6 +83,8 @@ async function sameBytes() {
 
 /** The whole site as it is built, from the file alone. */
 function wholeSite() {
+  // With a build.json that nobody can read, this says so in one line.
+  recordOf('dist');
   cpSync('dist', at('copy'), { recursive: true });
   writeArchive('dist', at('site.tar'));
   writeArchive(at('copy'), at('copy.tar'));
@@ -322,9 +324,9 @@ function builtHere() {
   };
   const numbered = { ...plain, documentation: 'v1' };
   // These are the same for every build, so a build of the pin shows what the test asks of a trial and of a pull request.
-  for (const mark of [{ trial: true }, { alone: 'engine' }]) {
-    packed(`dist/ as from ${Object.keys(mark)[0]}`, { ...plain, ...mark }, neverReleased(mark));
-    packed(`dist/ as from ${Object.keys(mark)[0]}, with a number`, { ...numbered, ...mark }, neverReleased(mark));
+  for (const [from, mark] of /** @type {[string, { trial?: boolean, alone?: string }][]} */ ([['a trial', { trial: true }], ['a pull request', { alone: 'engine' }]])) {
+    packed(`dist/ as if from ${from}`, { ...plain, ...mark }, neverReleased(mark));
+    packed(`dist/ as if from ${from}, with a number`, { ...numbered, ...mark }, neverReleased(mark));
   }
   packed('dist/ without a number', { ...plain, documentation: undefined }, /^The site names no documentation release\. Build it with DOCS_RELEASE=v1\n$/);
   if (trial || alone) {
