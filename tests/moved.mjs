@@ -180,7 +180,8 @@ function refusedPages(entries) {
     const before = files.map(file => readFileSync(file));
     const known = new Map([[fileOf(architecture), architecture], [fileOf(design), design]]);
     assert.throws(() => forward(copy, section, [...entries, ...readEntries([more], 'list', known)], { origin, base }), { message: `list: entry 1, ${message}` });
-    assert.deepEqual(files.map(file => readFileSync(file)), before, 'A refused list changes no page');
+    // Without `deepEqual`, which writes out how two whole pages differ and needs gigabytes for it.
+    assert(files.every((file, i) => readFileSync(file).equals(before[i])), 'A refused list changes no page');
     console.log(`  ${message}`);
   };
   console.log('Refused with the pages:');
@@ -201,7 +202,7 @@ function refusedPages(entries) {
   const before = readFileSync(file);
   const waiting = readEntries([entry('renamed', `${architecture}#architecture`, `${architecture}#crates`)], 'own', new Map([[fileOf(architecture), architecture]]), true);
   assert.deepEqual(forward(copy, section, waiting, { origin, base }), { pages: 0, headings: 0 });
-  assert.deepEqual(readFileSync(file), before);
+  assert(readFileSync(file).equals(before), 'An entry that waits changes no page');
 }
 
 /** What the browser cannot tell: how the names and the notes stand in the pages. */
