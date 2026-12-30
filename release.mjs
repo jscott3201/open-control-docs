@@ -70,22 +70,35 @@ async function intoNew(folder, work) {
   }
 }
 
-/** The record of a site, if it was built as this release. @param {string} site @param {string} release */
-function builtAs(site, release) {
+/** What the entries of a build.json that are read here have to be, if they are there. */
+const kinds = { documentation: 'string', trial: 'boolean', alone: 'string', builder: 'string' };
+
+/** What a site says about its build, whichever build it is from. @param {string} site @returns {{ build: any }} */
+export function recordOf(site) {
   const file = join(site, 'build.json');
   ensure(existsSync(file), 'The site has no build.json');
   ensure(statSync(file).size <= 100_000, 'build.json has more than 100000 bytes');
   /** @type {any} */
-  let build;
+  let record;
   try {
-    ({ build } = JSON.parse(readFileSync(file, 'utf8')));
+    record = JSON.parse(readFileSync(file, 'utf8'));
   } catch {
     stop(['build.json is no JSON']);
   }
-  ensure(build?.documentation !== undefined, `The site names no documentation release. Build it with DOCS_RELEASE=${release}`);
-  ensure(build.documentation === release, `The site is that of the documentation release ${build.documentation}, not ${release}`);
+  const build = record?.build;
+  ensure(typeof build === 'object' && build !== null && !Array.isArray(build), 'build.json does not say what the site was built from');
+  for (const [name, kind] of Object.entries(kinds)) ensure([kind, 'undefined'].includes(typeof build[name]), `build.json: "${name}" has to be a ${kind}`);
+  return record;
+}
+
+/** The record of a site, if it was built as this release. @param {string} site @param {string} release */
+function builtAs(site, release) {
+  const { build } = recordOf(site);
+  // These two first: no number can make a release of such a site, so nobody is told to give it one.
   ensure(!build.trial, 'The site is from a trial');
   ensure(!build.alone, 'The site is from a pull request');
+  ensure(build.documentation !== undefined, `The site names no documentation release. Build it with DOCS_RELEASE=${release}`);
+  ensure(build.documentation === release, `The site is that of the documentation release ${build.documentation}, not ${release}`);
   return build;
 }
 
