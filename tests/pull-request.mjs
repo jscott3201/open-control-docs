@@ -271,6 +271,7 @@ function checkMistakes() {
     ['an entry that leads to no page', () => moved(entry('/docs/architecture.html#the-crate-map', '/docs/missing.html#the-crate-map')), /engine: docs\/moved\.json: entry 1, \/docs\/architecture\.html#the-crate-map: leads to a page that the section does not have: \/docs\/missing\.html$/],
     ['an entry that leads to no heading', () => { leave(); moved(entry('/docs/architecture.html#the-crate-map', '/explore/design/#missing')); }, /engine: docs\/moved\.json: entry 1, \/docs\/architecture\.html#the-crate-map: leads to a heading that is not there: \/explore\/design\/#missing$/],
     ['an entry for a heading that has not moved', () => moved(entry('/docs/architecture.html#the-crate-map', '/explore/design/')), /engine: docs\/moved\.json: entry 1, \/docs\/architecture\.html#the-crate-map: the page still has this name, so it needs no entry$/],
+    ['an entry for a page below a file', () => moved(entry('/docs/diagrams/pipeline.svg/', '/docs/architecture.html')), /engine: docs\/moved\.json: entry 1, \/docs\/diagrams\/pipeline\.svg\/: the site has a file at \/docs\/diagrams\/pipeline\.svg$/],
     ['no list', () => rmSync(join(project, list)), /docs\/site\.json/],
   ];
   for (const [name, plant, message] of mistakes) {

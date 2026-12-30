@@ -32,14 +32,14 @@ export const namesOn = $ => ({
   canonical: $('link[rel=canonical]').attr('href'),
 });
 
-/** Where an address of a page that is in the section, or was, leads now. A heading without an entry has to be on the
- * page, or on the one that took its place. @param {string} page The page's file in the section. @param {string|undefined} id
- * @param {readonly Entry[]} entries @returns {{ page: string, id?: string }} */
+/** Where an address of a page that is in the section, or was, leads now, and whether an entry names its heading. If none
+ * does, a page that is gone hands the heading on, unless its own entry names one. @param {string} page The page's file in the section. @param {string|undefined} id
+ * @param {readonly Entry[]} entries @returns {{ page: string, id?: string, named: boolean }} */
 export function placeNow(page, id, entries) {
   const whole = entries.find(({ from }) => from.page === page && !from.id)?.to;
   const entry = id && entries.find(({ from }) => from.page === page && from.id === id);
-  if (!entry) return { page: whole?.page ?? page, id };
-  return entry.to ?? whole ?? { page };
+  const to = entry && entry.to || whole;
+  return { page: to?.page ?? page, id: to?.id ?? (entry ? undefined : id), named: !!entry };
 }
 
 /** The pages of the built site that the old addresses lead to, also over an entry. A page that is not there is left out.
@@ -68,8 +68,8 @@ export function checkOldBook(places, list = book, entries = moved) {
     for (const id of page.headings) {
       const now = placeNow(file, id, entries);
       const there = places.get(section + now.page);
-      // With an entry, the page has the name. Without one, only a page that is gone sends it on, to the page in its place.
-      const led = now.id === id && now.page !== file && !names.ids.has(id) ? !gone?.to?.id : names.ids.has(id) && (now.page !== file || now.id !== id);
+      // An entry gives the page the old name. Without one, only a page that is gone leads to this heading, on the new page.
+      const led = now.named ? names.ids.has(id) : now.page !== file && now.id === id;
       ensure(names.headings.has(id) || led && there && (!now.id || there.headings.has(now.id)),
         `The old heading ${shown}#${id} is not on ${place}. If it was renamed, moved or removed, docs/moved.json of the project has to say so`);
       count.headings++;

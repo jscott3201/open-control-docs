@@ -4,7 +4,7 @@
 //
 // The list can come from a pull request. An entry can lead to a page of its own section and to nothing else, and its
 // addresses can only have the letters that `form` names. So neither can be a script or leave the site.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { load } from 'cheerio';
 import { movedFile, parseList } from './list.mjs';
@@ -23,6 +23,9 @@ const kinds = ['renamed', 'moved', 'gone'];
 /** The path of a page below its section, such as /start/install/ or /docs/architecture.html, and a heading. There is no
  * place in it for a scheme, a host, a query, an escaped letter or `..`. A folder is not called .html, which is a page. */
 const form = /^(?!.*\.html\/)(\/(?:\w[\w-]*(?:\.[\w-]+)*\/)*(?:\w[\w-]*(?:\.[\w-]+)*\.html)?)(?:#([\w-]+))?$/;
+/** A letter that a browser writes in another way in the address than the page has it, so a script could not compare the
+ * two. The second form is how the browser shows it. */
+const beyond = /\P{ASCII}|%[89A-Fa-f]/u;
 /** What the site makes from the chapters, beside the pages of the project's list. */
 const made = ['/quickstart.html', '/toc.html', '/print.html'];
 
@@ -83,6 +86,7 @@ function readEntry(value, place, own) {
     `needs a "reason", which is one line of at most ${limits.reason} characters`);
   /** @param {unknown} text @param {string} name @returns {Place} */
   const read = (text, name) => {
+    require(typeof text !== 'string' || !beyond.test(text), `"${name}" has a letter beyond A to Z. No entry can name such an address, because a browser writes it in another way than the page has it`);
     const [, address, id] = typeof text === 'string' && text.length <= limits.address && form.exec(text) || [];
     require(address && address.length <= limits.path, `"${name}" has to be an address in the section, such as /start/install/ or /docs/architecture.html#the-crate-map`);
     require(!address.startsWith('/api/'), `"${name}" is below /api/, which belongs to the Rust reference`);
@@ -156,6 +160,15 @@ if (!known && !target.hash) target.hash = location.hash;
 location.replace(target);
 </script>`;
 
+/** What the site already has at the address of a page, or a file where that page needs a folder.
+ * @param {string} root @param {string} page */
+function inTheWay(root, page) {
+  for (let path = page; path !== '.'; path = dirname(path)) {
+    const found = statSync(join(root, path), { throwIfNoEntry: false });
+    if (found && (path === page || !found.isDirectory())) return path;
+  }
+}
+
 /** Carry the entries into the built site, and refuse one whose heading is not there.
  * @param {string} out The folder of the site. @param {string} section @param {Entry[]} entries
  * @param {{ origin: string, base: string }} where The address of the section. */
@@ -187,6 +200,11 @@ export function forward(out, section, entries, { origin, base }) {
     ensure(heading.is('h1,h2,h3,h4,h5,h6'), `${at}: leads to a heading that is not there: ${shown(to)}`);
     return heading.text().trim();
   });
+  // All of this comes before the first change, so a refused list changes nothing.
+  for (const { at, from } of pages.values()) {
+    const file = inTheWay(join(out, section), from.page);
+    ensure(!file, `${at}: the site has a file at /${file}`);
+  }
   /** @type {Map<string, string[]>} */
   const notes = new Map();
   /** @type {Set<string>} */
@@ -216,9 +234,8 @@ export function forward(out, section, entries, { origin, base }) {
     if (lines) $('main').prepend(lines.join('') + onPage);
     writeFileSync(join(out, section, page), $.html().replaceAll('\r', '&#13;'));
   }
-  for (const { at, from, to } of pages.values()) {
+  for (const { from, to } of pages.values()) {
     const file = join(out, section, from.page);
-    ensure(!existsSync(file), `${at}: the site has a file at this address`);
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, forwardingPage(origin, linkTo(/** @type {Place} */ (to)), notes.get(from.page) ?? []));
   }

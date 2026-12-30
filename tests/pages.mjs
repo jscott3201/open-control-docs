@@ -397,6 +397,8 @@ try {
     ['a page without a description', data => { delete data.pages[0].description; }, /needs the field "description"/],
     ['a group in a group', data => { data.pages[1].pages[0] = { pages: [] }; }, /pages\[1\]\.pages\[0\]: unknown field "pages"/],
     ['a page twice', data => { data.unpublished.push('guide/first.md'); }, /unpublished\[1\]: "guide\/first\.md" is listed twice/],
+    ['the list itself', data => { data.unpublished.push('site.json'); }, /unpublished\[1\]: "site\.json" does not belong on this list\. The site reads it by itself/],
+    ['the list of what moved', data => { data.unpublished.push('moved.json'); }, /unpublished\[1\]: "moved\.json" does not belong on this list/, { ...project, files: new Set([...project.files, 'docs/moved.json']) }],
     ['an address twice', data => { data.pages[1].pages[0].address = '/'; }, /pages\[1\]\.pages\[0\]\.file: the address \/ is listed twice/],
     ['the address of a chapter twice', data => { data.archive.push('index.md'); }, /the address \/docs\/index\.html is listed twice/, { ...project, files: new Set([...project.files, 'docs/index.md']) }],
     ['a file outside the folder', data => { data.unpublished.push('../src/run.rs'); }, /has to be a path in docs\//],

@@ -209,7 +209,7 @@ A page has no part in how its mistakes are shown. The marks that lead to a line 
 
 ### What moved
 
-An address that was public goes on working. When a heading gets another name, or a section or a page moves or is taken out, the project adds an entry to its `docs/moved.json`, in the same pull request as the change of the text. Nothing has to change in this repository for it. The commit of this repository that the project's workflow calls has to know the list, because an older one refuses the file as [not on the list](#the-list). So the pull request that adds the first entry moves that commit too.
+An address that was public goes on working. When a heading gets another name, or a section or a page moves or is taken out, the project adds an entry to its `docs/moved.json`, in the same pull request as the change of the text. Nothing has to change in this repository for it. The commit of this repository that the project calls has to know the list, because an older one refuses the file as [not on the list](#the-list). So the pull request that adds the first entry moves that commit too, in every workflow that calls it. The engine has two: `pr-gate.yml` and `release-gate.yml`.
 
 ```json
 [
@@ -230,14 +230,16 @@ An address that was public goes on working. When a heading gets another name, or
 | `reason` | Why, in one line of at most 300 characters, for whoever reads the list later. No page shows it. |
 
 * **A heading that has not moved needs no entry**, and one for it is refused.
-* **A page that is gone** needs an entry without a heading. Each of its headings leads to the same name on the new page. One that is not there, or has to lead somewhere else, needs an entry of its own. If the entry of the page names a heading, an unknown one leads there too.
-* **The page that prints all chapters** has the headings of all of them, so a heading that leaves a chapter often needs a second entry, from `/print.html#…`. Where two chapters have a heading of the same name, the second one ends in `-1` there. If the first one goes, the second takes over the plain name, and the one with `-1` needs the entry.
+* **A page that is gone** needs an entry without a heading. Each of its headings leads to the same name on the new page. One that is not there, or has to lead somewhere else, needs an entry of its own. If the entry of the page names a heading, a browser goes there from every heading without an entry. The test does not take that for enough: if the old book had the page, each of its headings then needs an entry of its own.
+* **The page that prints all chapters** has the headings of all of them, so a heading that leaves a chapter often needs a second entry, from `/print.html#…`.
+* **Two headings of the same name** get numbers on that page, in the order of the chapters: `#limits`, `#limits-1`, `#limits-2`. If the first one goes, each of the others moves up by one. The test then asks for an entry for the last one, `#limits-2`, which leads to `#limits-1`. The addresses before it are still on the page, so an entry for them is refused, although each now leads to the section of another chapter, and nothing reports that. The only way to keep them right is to give the headings that stay a name of their own: then the old names are free for entries. In the chapters themselves, other chapters do not count.
 * **An entry counts for every address that the section had**: one of the old book, and one that only a documentation release had. The test knows all pages and headings of the old book, in `tests/old-book.json`, and stops at one that is lost without an entry. It has no such list of what a documentation release had beside them, so there the author has to think of the entry.
 * **Entries stay.** An entry leads to the place itself and never to an address that is forwarded again. So when a place moves twice, the older entry changes with it.
+* **The project's own links have to be looked up by hand.** A link in a chapter to a heading that moved, and a link from a page to such a heading in a chapter, still pass their check, because the old name is on the page. Readers get there by the entry. Only a link to a heading that is gone from a page of the guide is refused, from another page of the guide.
 
-The build refuses, each with one line that names the entry: a field or a kind that is not in this table, a missing reason, an old address that is there twice, a new one with no such page or heading, one that is forwarded again, a loop, and an entry for a page or a heading that is still there. An address can only lead to a page of the same section, and not into the Rust reference. It has letters, digits, `_`, `-` and single dots, so it holds no scheme, no host, no `..` and no script. The list has at most 1,000 entries and 200,000 bytes. `npm run dev` checks everything but the headings, and forwards nothing.
+The build refuses, each with one line that names the entry: a field or a kind that is not in this table, a missing reason, an old address that is there twice, a new one with no such page or heading, one that is forwarded again, a loop, an entry for a page or a heading that is still there, and one for a page whose address is that of a file, or below one. An address can only lead to a page of the same section, and not into the Rust reference. It has letters, digits, `_`, `-` and single dots, so it holds no scheme, no host, no `..` and no script. A heading of the guide can have another letter in its address, such as `#größe`. No entry can name that one, neither as the old address nor as the new one, because a browser writes it as `#gr%C3%B6%C3%9Fe` and the script could not compare the two. An entry can lead to the page instead. The list has at most 1,000 entries and 200,000 bytes. `npm run dev` checks everything but the headings, and forwards nothing.
 
-What a reader sees, who comes to an old address:
+What a reader sees, who comes to an old address of this site:
 
 * **On the same page**, the browser goes to the new heading or to the top, because the page has the old name there. That needs no script.
 * **On another page**, a short script goes there at once, and "back" leads to where the reader came from. Without scripts, a browser stays on the old page and shows one line at its top that says where the section is, with a link. Nobody else sees that line.
@@ -245,7 +247,7 @@ What a reader sees, who comes to an old address:
 
 The script compares what stands behind `#` with the old names on the page, and does nothing else with it. For a name that it does not know, it does nothing, and the browser shows the page from its top. Only the small page of a page that is gone hands an unknown name on, to an address that is written in that page. The new addresses come from the page and never from what stands behind `#`.
 
-The pages at the addresses of the old book are fixed. They lead to the same path here, and from there these entries lead on. `src/moved.mjs` has two entries of its own, for texts of the engine from before it had such a list. They do nothing while the old heading is there or if the engine's list has the same old address.
+The pages at the addresses of the old book are fixed. They lead to the same path here, and from there these entries lead on. With scripts, the heading comes along, and the reader ends at the same place as above. Without scripts, the old page cannot hand the heading on. The reader comes to the top of the page here, or of the new page if that one is gone, and no line says where the section is. `src/moved.mjs` has two entries of its own, for texts of the engine from before it had such a list. They do nothing while the old heading is there, or if the engine's list has an entry for the old or the new one.
 
 ### The engine and the library
 

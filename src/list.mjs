@@ -84,6 +84,7 @@ export function readList(project) {
     require(plainPath.test(file), at, `"${value}" has a character other than letters, digits and . _ + @ / -`);
     require(!endings || endings.includes(extname(file)), at, `"${value}" has to end in ${endings?.join(' or ')}`);
     require(!taken.has(file), at, `"${value}" is listed twice`);
+    require(file !== listFile && file !== movedFile, at, `"${value}" does not belong on this list. The site reads it by itself`);
     require(missing.delete(file), at, `${file} is missing in the project`);
     require(lstatSync(join(project.root, file)).isFile(), at, `${file} has to be a file, not a link`);
     taken.add(file);

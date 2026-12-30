@@ -44,6 +44,7 @@ function refusals() {
   console.log('Refused as a list:');
   const [good, form] = [entry('moved', `${a}#x`, one), 'has to be an address in the section, such as /start/install/ or /docs/architecture.html#the-crate-map'];
   const reason = `needs a "reason", which is one line of at most ${limits.reason} characters`;
+  const beyond = 'has a letter beyond A to Z. No entry can name such an address, because a browser writes it in another way than the page has it';
   /** The entry behind a good one. @type {[title: string, entry: any, message: string][]} */
   const single = [
     ['no object', 'x', ': has to be an object'],
@@ -55,6 +56,7 @@ function refusals() {
     ['a kind that is a list', { ...entry('', `${a}#y`, one), kind: ['gone'] }, `, ${a}#y: "kind" has to be one of: renamed, moved, gone`],
     ['no reason', { kind: 'gone', from: `${a}#y` }, `, ${a}#y: ${reason}`],
     ['a reason of two lines', { ...entry('gone', `${a}#y`), reason: 'a\nb' }, `, ${a}#y: ${reason}`],
+    ['a reason with a space before it', { ...entry('gone', `${a}#y`), reason: ' x' }, `, ${a}#y: ${reason}`],
     ['a long reason', { ...entry('gone', `${a}#y`), reason: 'x'.repeat(limits.reason + 1) }, `, ${a}#y: ${reason}`],
     ['no old address', { kind: 'gone', reason: 'x' }, `: "from" ${form}`],
     ['an old address that is a number', { kind: 'gone', from: 1, reason: 'x' }, `: "from" ${form}`],
@@ -64,6 +66,9 @@ function refusals() {
     ...['https://evil.example/', '//evil.example/', '/\\evil.example/', 'javascript:alert(1)', 'data:text/html,x', '/../library/', '/docs/../a.html', '/docs/a..b.html', '/./', '/docs/%2e%2e/', '/start/one', '/start/one/?a=b', 'start/one/',
       '/docs/a.svg', '/docs//a.html', `${a}#`, `${a}#"><script>alert(1)</script>`, `${a}#a b`, `${a}#x:~:text=y`, `${a}#%78`, ` ${a}`, `${a}\n`, '/docs/a.html/', '/-a/', `/${'a/'.repeat(limits.path)}`, `${a}#${'x'.repeat(limits.address)}`]
       .map(to => /** @type {[string, any, string]} */ ([`the new address ${JSON.stringify(to.slice(0, 40))}`, entry('moved', `${a}#y`, to), `, ${a}#y: "to" ${form}`])),
+    ['an old heading with another letter', entry('gone', `${a}#größe`), `, ${a}#größe: "from" ${beyond}`],
+    ['a new heading with another letter', entry('moved', `${a}#y`, `${one}#größe`), `, ${a}#y: "to" ${beyond}`],
+    ['another letter as a browser shows it', entry('moved', `${a}#y`, `${one}#gr%C3%B6%C3%9Fe`), `, ${a}#y: "to" ${beyond}`],
     ['a place in the Rust reference', entry('moved', `${a}#y`, '/api/oce_api/index.html'), `, ${a}#y: "to" is below /api/, which belongs to the Rust reference`],
     ['another name on another page', entry('renamed', `${a}#y`, `${one}#y`), `, ${a}#y: a renamed heading has its old and its new name on one page. On another page, it is "moved"`],
     ['a page with another name', entry('renamed', '/docs/old.html', a), ', /docs/old.html: a renamed heading has its old and its new name on one page. On another page, it is "moved"'],
@@ -101,6 +106,23 @@ function refusals() {
     .map(({ to }) => to && [to.address, to.id]), [[a, 'y'], [a, 'x-1'], undefined, [one, undefined], ['/print.html', undefined], [one, 'z']]);
 }
 const fromFileAsItIs = () => readMoved({ ...guide.project, name: 'sample', root: join(scratch, 'project'), files: new Set([name]) }, guide.list);
+
+/** The two entries that the site has for the engine, and what an entry of the engine does to them. */
+function ownEntries() {
+  const [old, now] = ['the-engine-does-not-check-yet', 'that-are-checked-from-0150'].map(id => `parameter-values-${id}`);
+  /** @param {any[]} written */
+  const read = written => {
+    writeFileSync(join(scratch, 'project', name), JSON.stringify(written));
+    return readMoved({ ...guide.project, name: 'engine', root: join(scratch, 'project'), files: new Set([name]) },
+      { ...guide.list, chapters: ['docs/host-responsibilities.md'], addresses: new Map([['docs/host-responsibilities.md', hosts]]) })
+      .map(({ from, to, own }) => [from.address, from.id, to?.id, own]);
+  };
+  const print = ['/print.html', old, now, true];
+  assert.deepEqual(read([]), [[hosts, old, now, true], print]);
+  // The same old address, and the place that the entry of the site leads to.
+  assert.deepEqual(read([entry('gone', `${hosts}#${old}`)]), [[hosts, old, undefined, false], print]);
+  assert.deepEqual(read([entry('renamed', `${hosts}#${now}`, `${hosts}#newer`)]), [[hosts, now, 'newer', false], print]);
+}
 
 const copy = join(scratch, 'dist');
 /** @param {string} page @param {($: import('cheerio').CheerioAPI) => void} change */
@@ -143,6 +165,9 @@ function plant() {
   edit(fileOf(design), $ => { $('.sl-markdown-content').append(heading('posture')); });
   edit(fileOf(install), $ => { $('[id="check-the-revision"]').remove(); });
   edit(fileOf(sequence), $ => { $('.sl-markdown-content').append(heading('revision')); });
+  // A character that only stays if it is written as a reference.
+  const file = join(copy, section, fileOf(architecture));
+  writeFileSync(file, readFileSync(file, 'utf8').replace('</main>', '<p title="a&#13;b"></p></main>'));
   const left = [...guide.list.addresses].filter(([file, address]) => file.endsWith('.md') && ![benchmarks, library].includes(address));
   return readEntries(planted, name, new Map(left.map(([, address]) => [fileOf(address), address])));
 }
@@ -166,6 +191,28 @@ function refusedPages(entries) {
   // A heading that another entry only adds the old name of.
   refused(entry('moved', `${design}#x`, `${architecture}#mdbook-sidebar`), `${design}#x: leads to a heading that is not there: ${architecture}#mdbook-sidebar`);
   refused(entry('gone', `${architecture}#architecture`), `${architecture}#architecture: the page still has this name, so it needs no entry`);
+  // Where a page that is gone would stand, the site has a page, or a file where the page needs a folder.
+  refused(entry('moved', hosts, design), `${hosts}: the site has a file at ${hosts}`);
+  const picture = '/docs/diagrams/pipeline.svg';
+  assert(existsSync(join(copy, section, picture)));
+  for (const page of [`${picture}/`, `${picture}/below/old.html`]) refused(entry('moved', page, architecture), `${page}: the site has a file at ${picture}`);
+  // An entry of the site itself waits until the old heading is gone.
+  const file = join(copy, section, fileOf(architecture));
+  const before = readFileSync(file);
+  const waiting = readEntries([entry('renamed', `${architecture}#architecture`, `${architecture}#crates`)], 'own', new Map([[fileOf(architecture), architecture]]), true);
+  assert.deepEqual(forward(copy, section, waiting, { origin, base }), { pages: 0, headings: 0 });
+  assert.deepEqual(readFileSync(file), before);
+}
+
+/** What the browser cannot tell: how the names and the notes stand in the pages. */
+function written() {
+  const text = readFileSync(join(copy, section, fileOf(architecture)), 'utf8');
+  assert(text.includes('title="a&#13;b"') && !text.includes('\r'), 'A reference to a character was lost');
+  assert.equal(load(text)('[id="crates"]').prev().attr('id'), 'two-rust-versions-and-they-are-not-the-same-number', 'The old names stand before the heading');
+  for (const page of [architecture, install, benchmarks, library]) {
+    const $ = load(readFileSync(join(copy, section, fileOf(page)), 'utf8'));
+    assert($('.moved').length && !$('.moved:not([data-pagefind-ignore])').length, `${page}: the search would find the note`);
+  }
 }
 
 /** The old book's list against the copy, with the entries and without one of them. @param {Entry[]} entries */
@@ -179,6 +226,10 @@ function oldBook(entries) {
     assert.throws(() => checkOldBook(places, undefined, without(from)), { message: `The old heading ${from.slice(1)} is not on ${section}${from.split('#')[0].slice(1)}. ${lost}` });
   }
   assert.throws(() => checkOldBook(places, undefined, without(`${benchmarks}#runs`)), { message: `The old heading docs/benchmarks.html#runs is not on ${section}docs/benchmarks.html. ${lost}` });
+  // If the page leads to a heading, every old heading needs an entry: a browser goes to that one heading from all of them.
+  const toHeading = entries.map(one => one.from.address === benchmarks && !one.from.id && one.to ? { ...one, to: { ...one.to, id: 'read-this-first' } } : one);
+  assert.equal(endOf('docs/benchmarks.html', 'benchmarks', site, toHeading), `${base}docs/verification-evidence.html#read-this-first`);
+  assert.throws(() => checkOldBook(places, undefined, toHeading), { message: `The old heading docs/benchmarks.html#benchmarks is not on ${section}docs/benchmarks.html. ${lost}` });
   // The page in its place has lost a heading that nobody named.
   const names = places.get(`${section}docs/verification-evidence.html`) ?? assert.fail();
   const fewer = new Map([...places, [`${section}docs/verification-evidence.html`, { ...names, headings: new Set([...names.headings].filter(id => id !== 'read-this-first')) }]]);
@@ -220,7 +271,13 @@ const ways = [
   [`${architecture}#nobody`, `${architecture}#nobody`, `${architecture}#nobody`],
   [`${benchmarks}#nobody`, `${evidence}#nobody`, evidence],
   [`${library}#nobody`, `${design}#posture`, `${design}#posture`],
+  // Longer and shorter than a name that has an entry.
+  [`${architecture}#embeddability-posture-1`, `${architecture}#embeddability-posture-1`, `${architecture}#embeddability-posture-1`],
+  [`${architecture}#embeddability`, `${architecture}#embeddability`, `${architecture}#embeddability`],
+  [`${benchmarks}#runs-1`, `${evidence}#runs-1`, evidence],
+  [`${benchmarks}#run`, `${evidence}#run`, evidence],
 ];
+const unknown = ['nobody', 'embeddability-posture-1', 'embeddability', 'runs-1', 'run'];
 
 /** @param {import('playwright').Browser} browser @param {string} from @param {{ from: string, ran: string[] }} old @param {Entry[]} entries @param {boolean} scripts */
 async function followAll(browser, from, old, entries, scripts) {
@@ -242,7 +299,7 @@ async function followAll(browser, from, old, entries, scripts) {
     await arrived(scripts ? end : plain);
     const id = new URL(page.url()).hash.slice(1);
     const y = await page.evaluate(() => scrollY);
-    if (!id || id === 'nobody' || id.startsWith('durability')) assert.equal(y, 0, `${address} leads to the top`);
+    if (!id || unknown.includes(id) || id.startsWith('durability')) assert.equal(y, 0, `${address} leads to the top`);
     else if (new URL(page.url()).pathname !== `${base.slice(0, -1)}${address.split('#')[0]}` || ['the-crate-map', 'two-rust-versions-and-they-are-not-the-same-number'].includes(id)) {
       const target = page.locator(`[id="${['the-crate-map', 'two-rust-versions-and-they-are-not-the-same-number'].includes(id) ? 'crates' : id}"]`);
       const box = await target.boundingBox();
@@ -253,6 +310,8 @@ async function followAll(browser, from, old, entries, scripts) {
     const told = !scripts && ways.some(([way, to, stays]) => way === address && stays === address && to !== address);
     assert.equal(seen.length, Number(told), `${address}: ${seen}`);
     if (told) {
+      const { kind } = planted.find(({ from: way }) => way === address) ?? assert.fail(address);
+      assert.equal(seen[0], `${kind === 'gone' ? 'This section was removed. Read instead: ' : 'This section has moved: '}The place ${end.split('#')[1]}`);
       await page.locator('.moved:target a').click();
       await arrived(end);
     }
@@ -280,13 +339,15 @@ async function followAll(browser, from, old, entries, scripts) {
     assert.deepEqual(errors, []);
   }
   // From the old book: its pages are fixed, and lead to the places above.
-  for (const [address, end, plain] of ways.filter(([way]) => way.startsWith('/docs/') && !way.endsWith('nobody'))) {
+  for (const [address, end, plain] of ways.filter(([way]) => way.startsWith('/docs/') && !unknown.includes(way.split('#')[1]))) {
     const [path, id] = address.slice(1).split('#');
     // Without scripts, the old page has no fragment to hand on.
     const wanted = scripts ? end : plain.split('#')[0];
     if (scripts) assert.equal(endOf(path, id, from + site, entries), start + end);
     await click(page, old.from, old.from + oldSite + address.slice(1));
     await arrived(wanted);
+    // So it cannot say either where the section is now.
+    if (!scripts) assert.equal(await page.locator('.moved').filter({ visible: true }).count(), 0);
   }
   await context.close();
   console.log(`${scripts ? 'With' : 'Without'} scripts: ${ways.length} addresses of this site, and those of the old book among them, lead to the right ${scripts ? 'heading' : 'page'}`);
@@ -294,9 +355,11 @@ async function followAll(browser, from, old, entries, scripts) {
 
 try {
   refusals();
+  ownEntries();
   const entries = plant();
   refusedPages(entries);
   assert.deepEqual(forward(copy, section, entries, { origin, base }), { pages: 2, headings: 8 });
+  written();
   oldBook(entries);
   fetchCommand();
   const server = await serve();
